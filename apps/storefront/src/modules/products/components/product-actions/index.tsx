@@ -429,10 +429,11 @@ export default function ProductActions({
       }
 
       if (selectedPrice) {
+        const majorPrice = Number(((selectedPrice.calculated_price_number || 0) / 100).toFixed(2))
         trackAddToCart({
           id: product.id,
           title: product.title || "",
-          price: selectedPrice.calculated_price_number || 0,
+          price: majorPrice,
           currency: (region?.currency_code || "TRY").toUpperCase(),
           quantity: 1
         })
@@ -482,10 +483,11 @@ export default function ProductActions({
       }
 
       if (selectedPrice) {
+        const majorPrice = Number(((selectedPrice.calculated_price_number || 0) / 100).toFixed(2))
         trackAddToCart({
           id: product.id,
           title: product.title || "",
-          price: selectedPrice.calculated_price_number || 0,
+          price: majorPrice,
           currency: (region?.currency_code || "TRY").toUpperCase(),
           quantity: 1
         })
@@ -546,7 +548,7 @@ export default function ProductActions({
         win.__bkmLastViewContentProductId = product.id
       }
 
-      const priceNum = selectedPrice.calculated_price_number || 0
+      const priceNum = Number(((selectedPrice.calculated_price_number || 0) / 100).toFixed(2))
       trackViewContent({
         id: product.id,
         title: product.title || "",

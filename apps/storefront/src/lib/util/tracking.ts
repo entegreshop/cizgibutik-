@@ -169,10 +169,39 @@ export const trackEvent = (
   }
 }
 
-export const trackViewCart = (data: any) => trackEvent("view_cart", { value: data.total, currency: data.currency, content_ids: data.items?.map((i:any) => i.id) || [] });
-export const trackInitiateCheckout = (data: any) => trackEvent("begin_checkout", { value: data.total, currency: data.currency });
-export const trackAddPaymentInfo = (data: any) => trackEvent("add_payment_info", { value: data.total, currency: data.currency });
-export const trackPurchase = (data: any) => trackEvent("purchase", { value: data.total, currency: data.currency });
+const extractCatalogProductIds = (items?: any[]): string[] =>
+  Array.from(
+    new Set(
+      (items || [])
+        .map((i: any) => i?.product_id || i?.variant?.product_id || i?.id)
+        .filter(Boolean)
+    )
+  )
+
+export const trackViewCart = (data: any) =>
+  trackEvent("view_cart", {
+    value: data.total,
+    currency: data.currency,
+    content_ids: extractCatalogProductIds(data.items),
+  });
+export const trackInitiateCheckout = (data: any) =>
+  trackEvent("begin_checkout", {
+    value: data.total,
+    currency: data.currency,
+    content_ids: extractCatalogProductIds(data.items),
+  });
+export const trackAddPaymentInfo = (data: any) =>
+  trackEvent("add_payment_info", {
+    value: data.total,
+    currency: data.currency,
+    content_ids: extractCatalogProductIds(data.items),
+  });
+export const trackPurchase = (data: any) =>
+  trackEvent("purchase", {
+    value: data.total,
+    currency: data.currency,
+    content_ids: extractCatalogProductIds(data.items),
+  });
 export const trackViewContent = (data: any) =>
   trackEvent("view_item", {
     value: data.price,
@@ -181,4 +210,11 @@ export const trackViewContent = (data: any) =>
     content_ids: data.id ? [data.id] : [],
     event_id: data.event_id,
   });
-export const trackAddToCart = (data: any) => trackEvent("add_to_cart", { value: data.price, currency: data.currency, content_ids: [data.id] });
+export const trackAddToCart = (data: any) =>
+  trackEvent("add_to_cart", {
+    value: data.price,
+    currency: data.currency,
+    content_name: data.title,
+    quantity: data.quantity || 1,
+    content_ids: data.id ? [data.id] : [],
+  });

@@ -4,6 +4,7 @@ import { listProducts } from "@lib/data/products"
 import { getRegion, listRegions } from "@lib/data/regions"
 import ProductTemplate from "@modules/products/templates"
 import { HttpTypes } from "@medusajs/types"
+import { getProductPrice } from "@lib/util/get-product-price"
 
 type Props = {
   params: Promise<{ countryCode: string; handle: string }>
@@ -258,9 +259,40 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
     product.images?.[0]?.url ||
     "https://cizgibutik.com/cizgi-logo.png"
 
+  // Compute exact selling & regular prices in TRY for Meta Catalog & Google microdata sync
+  const priceInfo = getProductPrice({ product })
+  const calcRaw = priceInfo?.cheapestPrice?.calculated_price_number || 0
+  const origRaw = priceInfo?.cheapestPrice?.original_price_number || calcRaw
+  const effectiveTry = calcRaw >= 1000 ? calcRaw / 100 : calcRaw
+  const regularTry = Math.max(effectiveTry, origRaw >= 1000 ? origRaw / 100 : origRaw)
+  const hasDiscount = regularTry > 0 && effectiveTry > 0 && regularTry > effectiveTry + 0.009
+  const currencyIso = (
+    priceInfo?.cheapestPrice?.currency_code ||
+    region?.currency_code ||
+    "TRY"
+  ).toUpperCase()
+
+  const metaCatalogTags: Record<string, string> = {
+    "product:retailer_item_id": product.id,
+    "product:item_group_id": String(product.handle || product.id).slice(0, 50),
+    "product:brand": String((product.metadata as any)?.brand || "Çizgi Butik"),
+    "product:availability": "in stock",
+    "product:condition": "new",
+    "product:category": categoryName,
+  }
+  if (regularTry > 0) {
+    metaCatalogTags["product:price:amount"] = regularTry.toFixed(2)
+    metaCatalogTags["product:price:currency"] = currencyIso
+  }
+  if (hasDiscount) {
+    metaCatalogTags["product:sale_price:amount"] = effectiveTry.toFixed(2)
+    metaCatalogTags["product:sale_price:currency"] = currencyIso
+  }
+
   return {
     title: pageTitle,
     description: metaDescription,
+    other: metaCatalogTags,
     keywords: [
       product.title,
       `${product.title} fiyatı`,
