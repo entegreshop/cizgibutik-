@@ -4824,22 +4824,41 @@ const SiparisYonetimiPage = () => {
               </button>
               <button
                 onClick={async () => {
+                  const errors: string[] = [];
+                  let successCount = 0;
+
                   for (const id of shipmentModalTargetIds) {
                     const orderToUpdate = realOrders.find(o => o.id === id);
                     const oldMetadata = orderToUpdate?.metadata || {};
-                    // Update order metadata with selected carrier
-                    await fetch(`/admin/orders/${id}`, {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({
-                        metadata: {
-                          ...oldMetadata,
-                          selected_carrier: selectedCarrier
-                        }
-                      })
-                    });
-                    // Change status to kargolanan which triggers the subscriber
-                    await handleStatusChange(id, "kargolanan", true);
+
+                    if (selectedCarrier === "kargonova") {
+                      const novaRes = await fetch("/admin/nova-action", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ order_id: id }),
+                      });
+                      const novaData = await novaRes.json().catch(() => ({}));
+                      if (novaRes.ok && novaData?.success) {
+                        successCount += 1;
+                      } else {
+                        errors.push(
+                          `#${orderToUpdate?.display_id || id}: ${novaData?.error || "Nova Kargo API hatası"}`
+                        );
+                      }
+                    } else {
+                      await fetch(`/admin/orders/${id}`, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                          metadata: {
+                            ...oldMetadata,
+                            selected_carrier: selectedCarrier
+                          }
+                        })
+                      });
+                      await handleStatusChange(id, "kargolanan", true);
+                      successCount += 1;
+                    }
                   }
                   setShowShipmentModal(false);
                   
@@ -4847,7 +4866,12 @@ const SiparisYonetimiPage = () => {
                   const refreshData = await refreshRes.json()
                   if (refreshData && refreshData.orders) setRealOrders(refreshData.orders)
 
-                  showSuccess("Siparişler başarıyla kargolandı.");
+                  if (errors.length > 0) {
+                    alert(`Kargo gönderiminde hata oluştu:\n${errors.join("\n")}`);
+                  }
+                  if (successCount > 0) {
+                    showSuccess(`${successCount} sipariş başarıyla kargolandı.`);
+                  }
                 }}
                 className="bg-[#10B981] hover:bg-emerald-600 text-white font-bold text-[12px] h-9 px-6 rounded transition-colors shadow-sm flex items-center gap-1.5"
               >

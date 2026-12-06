@@ -89,6 +89,7 @@ interface ShippingConfig {
 }
 
 const DEFAULT_CARGO_ROWS = [
+  { key: "kargonova", id: "10", name: "KargoNOVA", active: true, code: "1190", sortOrder: 0 },
   { key: "yurtici", id: "9", name: "Yurtiçi Kargo", active: true, code: "1191", sortOrder: 0 },
   { key: "aras", id: "8", name: "ARAS KARGO", active: false, code: "1192", sortOrder: 0 },
   { key: "kargoist", id: "7", name: "KARGOİST", active: false, code: "1193", sortOrder: 0 },
