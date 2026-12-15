@@ -9,7 +9,83 @@ import {
   NovaConsignmentData,
 } from "../utils/nova-cargo"
 
-const toTrUpper = (str: string) => str.toLocaleUpperCase("tr-TR").trim()
+const TR_PROVINCES = [
+  "Adana", "Adıyaman", "Afyonkarahisar", "Ağrı", "Aksaray", "Amasya", "Ankara", "Antalya",
+  "Ardahan", "Artvin", "Aydın", "Balıkesir", "Bartın", "Batman", "Bayburt", "Bilecik",
+  "Bingöl", "Bitlis", "Bolu", "Burdur", "Bursa", "Çanakkale", "Çankırı", "Çorum",
+  "Denizli", "Diyarbakır", "Düzce", "Edirne", "Elazığ", "Erzincan", "Erzurum", "Eskişehir",
+  "Gaziantep", "Giresun", "Gümüşhane", "Hakkari", "Hatay", "Iğdır", "Isparta", "İstanbul",
+  "İzmir", "Kahramanmaraş", "Karabük", "Karaman", "Kars", "Kastamonu", "Kayseri", "Kırıkkale",
+  "Kırklareli", "Kırşehir", "Kilis", "Kocaeli", "Konya", "Kütahya", "Malatya", "Manisa",
+  "Mardin", "Mersin", "Muğla", "Muş", "Nevşehir", "Niğde", "Ordu", "Osmaniye", "Rize",
+  "Sakarya", "Samsun", "Siirt", "Sinop", "Sivas", "Şanlıurfa", "Şırnak", "Tekirdağ", "Tokat",
+  "Trabzon", "Tunceli", "Uşak", "Van", "Yalova", "Yozgat", "Zonguldak",
+]
+
+function normalizeAsciiTr(str: string): string {
+  return String(str || "")
+    .replace(/İ/g, "i")
+    .replace(/I/g, "i")
+    .toLowerCase()
+    .replace(/\u0307/g, "")
+    .replace(/ı/g, "i")
+    .replace(/ğ/g, "g")
+    .replace(/ü/g, "u")
+    .replace(/ş/g, "s")
+    .replace(/ö/g, "o")
+    .replace(/ç/g, "c")
+    .replace(/[^a-z0-9]/g, "")
+}
+
+const PROVINCE_LOOKUP = new Map<string, string>(
+  TR_PROVINCES.map((p) => [normalizeAsciiTr(p), p])
+)
+PROVINCE_LOOKUP.set("afyon", "Afyonkarahisar")
+PROVINCE_LOOKUP.set("icel", "Mersin")
+PROVINCE_LOOKUP.set("maras", "Kahramanmaraş")
+PROVINCE_LOOKUP.set("urfa", "Şanlıurfa")
+PROVINCE_LOOKUP.set("antep", "Gaziantep")
+PROVINCE_LOOKUP.set("izmit", "Kocaeli")
+PROVINCE_LOOKUP.set("adapazari", "Sakarya")
+
+function toTrTitleCase(str: string): string {
+  return String(str || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => w[0].toLocaleUpperCase("tr-TR") + w.slice(1).toLocaleLowerCase("tr-TR"))
+    .join(" ")
+}
+
+function resolveProvinceAndCounty(addr: any): { provinceName: string; countyName: string } {
+  const rawProvince = String(addr?.province || "").trim()
+  const rawCity = String(addr?.city || "").trim()
+
+  const provinceMatchFromProvinceField = PROVINCE_LOOKUP.get(normalizeAsciiTr(rawProvince))
+  const provinceMatchFromCityField = PROVINCE_LOOKUP.get(normalizeAsciiTr(rawCity))
+
+  // Case 1: `province` holds the actual Turkish İl (e.g. province="İstanbul", city="Güngören")
+  if (provinceMatchFromProvinceField) {
+    return {
+      provinceName: provinceMatchFromProvinceField,
+      countyName: rawCity ? toTrTitleCase(rawCity) : "Merkez",
+    }
+  }
+
+  // Case 2: `city` holds the actual Turkish İl (e.g. city="İstanbul", province="Güngören")
+  if (provinceMatchFromCityField) {
+    return {
+      provinceName: provinceMatchFromCityField,
+      countyName: rawProvince ? toTrTitleCase(rawProvince) : "Merkez",
+    }
+  }
+
+  // Fallback: default order (province = İl, city = İlçe)
+  return {
+    provinceName: rawProvince ? toTrTitleCase(rawProvince) : "İstanbul",
+    countyName: rawCity ? toTrTitleCase(rawCity) : "Merkez",
+  }
+}
 
 export function buildNovaConsignmentFromOrder(order: any): NovaConsignmentData {
   const metadata = order.metadata || {}
@@ -19,11 +95,7 @@ export function buildNovaConsignmentFromOrder(order: any): NovaConsignmentData {
   const lastName = addr.last_name || order.customer?.last_name || ""
   const fullName = `${firstName} ${lastName}`.trim()
 
-  // Medusa Turkey checkout stores Province (İl) in `city` and County/District (İlçe) in `province`
-  const rawProvince = addr.city || "İstanbul"
-  const rawCounty = addr.province || "Merkez"
-  const provinceName = toTrUpper(rawProvince)
-  const countyName = toTrUpper(rawCounty)
+  const { provinceName, countyName } = resolveProvinceAndCounty(addr)
 
   const addressParts = [addr.address_1, addr.address_2]
     .map((p) => String(p || "").trim())
