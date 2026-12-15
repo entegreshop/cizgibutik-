@@ -89,10 +89,9 @@ interface ShippingConfig {
 }
 
 const DEFAULT_CARGO_ROWS = [
-  { key: "kargonova", id: "10", name: "KargoNOVA", active: true, code: "1190", sortOrder: 0 },
-  { key: "yurtici", id: "9", name: "Yurtiçi Kargo", active: true, code: "1191", sortOrder: 0 },
-  { key: "aras", id: "8", name: "ARAS KARGO", active: false, code: "1192", sortOrder: 0 },
-  { key: "kargoist", id: "7", name: "KARGOİST", active: false, code: "1193", sortOrder: 0 },
+  { key: "kargonova", id: "9", name: "KargoNOVA", active: true, code: "1190", sortOrder: 0 },
+  { key: "yurtici", id: "8", name: "Yurtiçi Kargo", active: false, code: "1191", sortOrder: 0 },
+  { key: "aras", id: "7", name: "ARAS KARGO", active: false, code: "1192", sortOrder: 0 },
   { key: "ptt", id: "6", name: "PTT Kargo", active: false, code: "1194", sortOrder: 0 },
   { key: "mng", id: "5", name: "MNG Kargo", active: false, code: "1195", sortOrder: 0 },
   { key: "surat", id: "4", name: "Sürat Kargo", active: false, code: "1196", sortOrder: 0 },

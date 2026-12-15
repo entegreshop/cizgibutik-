@@ -149,17 +149,7 @@ function resolveNovaCarrierConfig(): ResolvedNovaConfig | null {
     )
   }
 
-  // Priority 3: "kargoist" (7 Nolu Kargo Firması - Nova Kargo IST branch) with credentials
-  if (!carrier) {
-    carrier = carriers.find(
-      (c) =>
-        (c?.key === "kargoist" || c?.id === "carrier_kargoist") &&
-        c?.api?.apiAuthorization?.trim() &&
-        c?.api?.apiFrom?.trim()
-    )
-  }
-
-  // Priority 4: Default "kargonova" entry even if credentials missing (for clearer error message)
+  // Priority 3: Default "kargonova" entry even if credentials missing (for clearer error message)
   if (!carrier) {
     carrier = carriers.find((c) => c?.key === "kargonova")
   }
