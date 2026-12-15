@@ -2089,12 +2089,29 @@ const EntegreShopDashboardPage = () => {
     },
   ])
 
+  const [liveApiStats, setLiveApiStats] = useState<any>(null)
+  const [refreshingLive, setRefreshingLive] = useState<boolean>(false)
+
+  const formatTl = (val: number) =>
+    new Intl.NumberFormat("tr-TR", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(Number(val || 0)) + " TL"
+
+  const formatPctTr = (val: number) =>
+    "%" +
+    new Intl.NumberFormat("tr-TR", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(Number(val || 0))
+
   const triggerCounterBump = () => {
     setIsPulsingBump(true)
     setTimeout(() => setIsPulsingBump(false), 320)
   }
 
   const fetchLiveStats = useCallback(async () => {
+    setRefreshingLive(true)
     try {
       const periodLabel = PERIOD_PRESETS[period].label
       const res = await fetch(
@@ -2107,45 +2124,35 @@ const EntegreShopDashboardPage = () => {
       if (!res.ok) return
       const data = await res.json()
       const st = data?.stats
+      if (st) {
+        setLiveApiStats(st)
+      }
 
       if (st?.activeVisitors) {
         const apiCount =
           typeof st.activeVisitors.count === "number"
             ? st.activeVisitors.count
             : 0
-        if (apiCount > 0) {
-          setActiveUsers(apiCount)
-          setDesktopPct(st.activeVisitors.desktopPercent ?? 33)
-          setMobilePct(st.activeVisitors.mobilePercent ?? 67)
-          triggerCounterBump()
-        }
+        setActiveUsers(apiCount)
+        setDesktopPct(st.activeVisitors.desktopPercent ?? 0)
+        setMobilePct(st.activeVisitors.mobilePercent ?? 0)
+        if (apiCount > 0) triggerCounterBump()
       }
 
       if (st?.orders) {
-        if (typeof st.orders.circleCount === "number" && st.orders.circleCount > 0) {
+        if (typeof st.orders.circleCount === "number") {
           setBackendNewOrdersCount(st.orders.circleCount)
         }
-        if (typeof st.orders.hazirlanan === "number" && st.orders.hazirlanan > 0) {
+        if (typeof st.orders.hazirlanan === "number") {
           setBackendPrepOrdersCount(st.orders.hazirlanan)
         }
       }
 
-      if (
-        typeof st?.salesPerformance?.totalOrders === "number" &&
-        st.salesPerformance.totalOrders > 0
-      ) {
+      if (typeof st?.salesPerformance?.totalOrders === "number") {
         setBackendOrdersCount(st.salesPerformance.totalOrders)
       }
-      if (
-        typeof st?.salesPerformance?.totalRevenue === "number" &&
-        st.salesPerformance.totalRevenue > 0
-      ) {
-        setBackendRevenueFormatted(
-          new Intl.NumberFormat("tr-TR", {
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 2,
-          }).format(st.salesPerformance.totalRevenue) + " TL"
-        )
+      if (typeof st?.salesPerformance?.totalRevenue === "number") {
+        setBackendRevenueFormatted(formatTl(st.salesPerformance.totalRevenue))
       }
       if (Array.isArray(st?.bestSellers) && st.bestSellers.length > 0) {
         setTopProductsList(
@@ -2178,6 +2185,8 @@ const EntegreShopDashboardPage = () => {
       }
     } catch {
       // Keep preset display on network error
+    } finally {
+      setRefreshingLive(false)
     }
   }, [period])
 
@@ -2348,14 +2357,14 @@ const EntegreShopDashboardPage = () => {
                 style={{
                   padding: "6px 12px",
                   fontSize: "11.5px",
-                  fontWeight: 500,
+                  fontWeight: 600,
                   backgroundColor: "#ffffff",
-                  color: "#475569",
+                  color: "#334155",
                   border: "none",
                   cursor: "pointer",
                 }}
               >
-                📅 Tarih Seç ▾
+                {refreshingLive ? "↻ Yenileniyor..." : "↻ Canlı Yenile"}
               </button>
             </div>
           </div>
@@ -2407,7 +2416,7 @@ const EntegreShopDashboardPage = () => {
                       Siparişler
                     </h2>
                     <span style={{ fontSize: "10.5px", color: "#94a3b8", fontWeight: 500 }}>
-                      Anlık Sipariş Akışı
+                      Anlık Gerçek Sipariş Akışı
                     </span>
                   </div>
 
@@ -2486,7 +2495,7 @@ const EntegreShopDashboardPage = () => {
                   </div>
                 </div>
 
-                {/* Progress Bar (%96,8 / %3,2) */}
+                {/* Progress Bar (%100 Web Mağaza - Gerçek) */}
                 <div
                   style={{
                     width: "100%",
@@ -2502,26 +2511,14 @@ const EntegreShopDashboardPage = () => {
                 >
                   <div
                     style={{
-                      width: "92%",
+                      width: "100%",
                       backgroundColor: "#1976d2",
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "center",
                     }}
                   >
-                    %96,8
-                  </div>
-                  <div
-                    style={{
-                      width: "8%",
-                      backgroundColor: "#f59e0b",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      fontSize: "9px",
-                    }}
-                  >
-                    %3,2
+                    %100
                   </div>
                 </div>
 
@@ -2676,139 +2673,158 @@ const EntegreShopDashboardPage = () => {
                     {currentPreset.label}
                   </span>
                 </div>
-                <span style={{ fontSize: "11.5px", color: "#64748b", fontWeight: 500 }}>
-                  Siparişler ▾
+                <span style={{ fontSize: "11.5px", color: "#64748b", fontWeight: 600 }}>
+                  Gerçek Veri
                 </span>
               </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "1.35fr 1fr", gap: "8px" }}>
-                <div
-                  style={{
-                    backgroundColor: "#eefbf3",
-                    border: "1px solid #dcfce7",
-                    borderRadius: "6px",
-                    padding: "10px 12px",
-                  }}
-                >
-                  <div style={{ fontSize: "15px", fontWeight: 800, color: "#16a34a" }}>
-                    {displayRevenue}
-                  </div>
-                  <div style={{ fontSize: "10.5px", color: "#64748b", marginTop: "2px" }}>
-                    Bu Ayki Ciro{" "}
-                    <span style={{ color: "#16a34a", fontWeight: 700 }}>
-                      ↗ {currentPreset.growth}
-                    </span>
-                  </div>
-                </div>
-                <div
-                  style={{
-                    backgroundColor: "#eefbf3",
-                    border: "1px solid #dcfce7",
-                    borderRadius: "6px",
-                    padding: "10px 12px",
-                  }}
-                >
-                  <div style={{ fontSize: "15px", fontWeight: 800, color: "#16a34a" }}>
-                    {displayOrders}
-                  </div>
-                  <div style={{ fontSize: "10.5px", color: "#64748b", marginTop: "2px" }}>
-                    Bu Ayki Sipariş
-                  </div>
-                </div>
+              {(() => {
+                const sp = liveApiStats?.salesPerformance
+                const pRev = sp ? formatTl(sp.totalRevenue) : "0,00 TL"
+                const pOrd = sp ? sp.totalOrders : 0
+                const mRev = sp ? formatTl(sp.monthRevenue ?? sp.totalRevenue) : "0,00 TL"
+                const mOrd = sp ? (sp.monthOrders ?? sp.totalOrders) : 0
+                const dRev = sp ? formatTl(sp.dailyAvgRevenue) : "0,00 TL"
+                const dOrd = sp
+                  ? new Intl.NumberFormat("tr-TR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(sp.dailyAvgOrders || 0)
+                  : "0,0"
+                const projRev = sp ? formatTl(sp.projectedMonthRevenue ?? sp.monthlyAvgRevenue) : "0,00 TL"
+                const projOrd = sp ? Math.round(sp.projectedMonthOrders ?? sp.monthlyAvgOrders ?? 0) : 0
+                const periodTitlePrefix =
+                  period === "bugun"
+                    ? "Bugünkü"
+                    : period === "dun"
+                    ? "Dünkü"
+                    : currentPreset.label
 
-                <div
-                  style={{
-                    backgroundColor: "#f8fafc",
-                    border: "1px solid #f1f5f9",
-                    borderRadius: "6px",
-                    padding: "9px 12px",
-                  }}
-                >
-                  <div style={{ fontSize: "13px", fontWeight: 700, color: "#1e293b" }}>
-                    {currentPreset.dailyRev}
-                  </div>
-                  <div style={{ fontSize: "10px", color: "#64748b", marginTop: "2px" }}>
-                    Günlük Ortalama Ciro
-                  </div>
-                </div>
-                <div
-                  style={{
-                    backgroundColor: "#f8fafc",
-                    border: "1px solid #f1f5f9",
-                    borderRadius: "6px",
-                    padding: "9px 12px",
-                  }}
-                >
-                  <div style={{ fontSize: "13px", fontWeight: 700, color: "#1e293b" }}>
-                    {currentPreset.dailyOrd}
-                  </div>
-                  <div style={{ fontSize: "10px", color: "#64748b", marginTop: "2px" }}>
-                    Ortalama Sipariş
-                  </div>
-                </div>
+                return (
+                  <div style={{ display: "grid", gridTemplateColumns: "1.35fr 1fr", gap: "8px" }}>
+                    <div
+                      style={{
+                        backgroundColor: "#eefbf3",
+                        border: "1px solid #dcfce7",
+                        borderRadius: "6px",
+                        padding: "10px 12px",
+                      }}
+                    >
+                      <div style={{ fontSize: "15px", fontWeight: 800, color: "#16a34a" }}>
+                        {pRev}
+                      </div>
+                      <div style={{ fontSize: "10.5px", color: "#64748b", marginTop: "2px" }}>
+                        {periodTitlePrefix} Ciro
+                      </div>
+                    </div>
+                    <div
+                      style={{
+                        backgroundColor: "#eefbf3",
+                        border: "1px solid #dcfce7",
+                        borderRadius: "6px",
+                        padding: "10px 12px",
+                      }}
+                    >
+                      <div style={{ fontSize: "15px", fontWeight: 800, color: "#16a34a" }}>
+                        {pOrd}
+                      </div>
+                      <div style={{ fontSize: "10.5px", color: "#64748b", marginTop: "2px" }}>
+                        {periodTitlePrefix} Sipariş
+                      </div>
+                    </div>
 
-                <div
-                  style={{
-                    backgroundColor: "#f8fafc",
-                    border: "1px solid #f1f5f9",
-                    borderRadius: "6px",
-                    padding: "9px 12px",
-                  }}
-                >
-                  <div style={{ fontSize: "13px", fontWeight: 700, color: "#1e293b" }}>
-                    {currentPreset.weeklyRev}
-                  </div>
-                  <div style={{ fontSize: "10px", color: "#64748b", marginTop: "2px" }}>
-                    Haftalık Ortalama Ciro
-                  </div>
-                </div>
-                <div
-                  style={{
-                    backgroundColor: "#f8fafc",
-                    border: "1px solid #f1f5f9",
-                    borderRadius: "6px",
-                    padding: "9px 12px",
-                  }}
-                >
-                  <div style={{ fontSize: "13px", fontWeight: 700, color: "#1e293b" }}>
-                    {currentPreset.weeklyOrd}
-                  </div>
-                  <div style={{ fontSize: "10px", color: "#64748b", marginTop: "2px" }}>
-                    Ortalama Sipariş
-                  </div>
-                </div>
+                    <div
+                      style={{
+                        backgroundColor: "#f8fafc",
+                        border: "1px solid #f1f5f9",
+                        borderRadius: "6px",
+                        padding: "9px 12px",
+                      }}
+                    >
+                      <div style={{ fontSize: "13px", fontWeight: 700, color: "#1e293b" }}>
+                        {mRev}
+                      </div>
+                      <div style={{ fontSize: "10px", color: "#64748b", marginTop: "2px" }}>
+                        Bu Ayki Ciro
+                      </div>
+                    </div>
+                    <div
+                      style={{
+                        backgroundColor: "#f8fafc",
+                        border: "1px solid #f1f5f9",
+                        borderRadius: "6px",
+                        padding: "9px 12px",
+                      }}
+                    >
+                      <div style={{ fontSize: "13px", fontWeight: 700, color: "#1e293b" }}>
+                        {mOrd}
+                      </div>
+                      <div style={{ fontSize: "10px", color: "#64748b", marginTop: "2px" }}>
+                        Bu Ayki Sipariş
+                      </div>
+                    </div>
 
-                <div
-                  style={{
-                    backgroundColor: "#f8fafc",
-                    border: "1px solid #f1f5f9",
-                    borderRadius: "6px",
-                    padding: "9px 12px",
-                  }}
-                >
-                  <div style={{ fontSize: "13px", fontWeight: 700, color: "#1e293b" }}>
-                    {currentPreset.estRev}
+                    <div
+                      style={{
+                        backgroundColor: "#f8fafc",
+                        border: "1px solid #f1f5f9",
+                        borderRadius: "6px",
+                        padding: "9px 12px",
+                      }}
+                    >
+                      <div style={{ fontSize: "13px", fontWeight: 700, color: "#1e293b" }}>
+                        {dRev}
+                      </div>
+                      <div style={{ fontSize: "10px", color: "#64748b", marginTop: "2px" }}>
+                        Günlük Ortalama Ciro
+                      </div>
+                    </div>
+                    <div
+                      style={{
+                        backgroundColor: "#f8fafc",
+                        border: "1px solid #f1f5f9",
+                        borderRadius: "6px",
+                        padding: "9px 12px",
+                      }}
+                    >
+                      <div style={{ fontSize: "13px", fontWeight: 700, color: "#1e293b" }}>
+                        {dOrd}
+                      </div>
+                      <div style={{ fontSize: "10px", color: "#64748b", marginTop: "2px" }}>
+                        Ortalama Sipariş
+                      </div>
+                    </div>
+
+                    <div
+                      style={{
+                        backgroundColor: "#f8fafc",
+                        border: "1px solid #f1f5f9",
+                        borderRadius: "6px",
+                        padding: "9px 12px",
+                      }}
+                    >
+                      <div style={{ fontSize: "13px", fontWeight: 700, color: "#1e293b" }}>
+                        {projRev}
+                      </div>
+                      <div style={{ fontSize: "10px", color: "#64748b", marginTop: "2px" }}>
+                        Ay Sonu Tahmini Ciro
+                      </div>
+                    </div>
+                    <div
+                      style={{
+                        backgroundColor: "#f8fafc",
+                        border: "1px solid #f1f5f9",
+                        borderRadius: "6px",
+                        padding: "9px 12px",
+                      }}
+                    >
+                      <div style={{ fontSize: "13px", fontWeight: 700, color: "#1e293b" }}>
+                        {projOrd}
+                      </div>
+                      <div style={{ fontSize: "10px", color: "#64748b", marginTop: "2px" }}>
+                        Tahmini Sipariş
+                      </div>
+                    </div>
                   </div>
-                  <div style={{ fontSize: "10px", color: "#64748b", marginTop: "2px" }}>
-                    Ay Sonu Tahmini Ciro
-                  </div>
-                </div>
-                <div
-                  style={{
-                    backgroundColor: "#f8fafc",
-                    border: "1px solid #f1f5f9",
-                    borderRadius: "6px",
-                    padding: "9px 12px",
-                  }}
-                >
-                  <div style={{ fontSize: "13px", fontWeight: 700, color: "#1e293b" }}>
-                    {currentPreset.estOrd}
-                  </div>
-                  <div style={{ fontSize: "10px", color: "#64748b", marginTop: "2px" }}>
-                    Tahmini Sipariş
-                  </div>
-                </div>
-              </div>
+                )
+              })()}
             </div>
 
             {/* CARD 3: SEPET ÖZETİ */}
@@ -2860,79 +2876,63 @@ const EntegreShopDashboardPage = () => {
                   </span>
                 </div>
 
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px" }}>
-                  <div>
-                    <div style={{ fontSize: "11px", color: "#64748b", marginBottom: "3px" }}>
-                      Sepet Ortalaması
+                {(() => {
+                  const cs = liveApiStats?.cartSummary
+                  const avgBasketStr = cs ? formatTl(cs.averageCart) : "0,00 TL"
+                  const totalSoldItems = cs ? (cs.totalSoldItems ?? 0) : 0
+                  const avgProdStr = cs
+                    ? new Intl.NumberFormat("tr-TR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(cs.averageQuantityCount || 0)
+                    : "0,0"
+                  const activeOrders = cs ? (cs.activeOrdersCount ?? 0) : 0
+                  return (
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px" }}>
+                      <div>
+                        <div style={{ fontSize: "11px", color: "#64748b", marginBottom: "3px" }}>
+                          Sepet Ortalaması
+                        </div>
+                        <div style={{ fontSize: "14px", fontWeight: 700, color: "#0f172a" }}>
+                          {avgBasketStr}
+                        </div>
+                      </div>
+                      <div>
+                        <div style={{ fontSize: "11px", color: "#64748b", marginBottom: "3px" }}>
+                          Toplam Satılan Ürün
+                        </div>
+                        <div style={{ fontSize: "14px", fontWeight: 700, color: "#0f172a" }}>
+                          {totalSoldItems} Adet
+                        </div>
+                      </div>
+                      <div>
+                        <div style={{ fontSize: "11px", color: "#64748b", marginBottom: "3px" }}>
+                          Sepet Ürün Ortalaması
+                        </div>
+                        <div style={{ fontSize: "14px", fontWeight: 700, color: "#0f172a" }}>
+                          {avgProdStr}
+                        </div>
+                      </div>
+                      <div>
+                        <div style={{ fontSize: "11px", color: "#64748b", marginBottom: "3px" }}>
+                          Aktif Sipariş
+                        </div>
+                        <div style={{ fontSize: "14px", fontWeight: 700, color: "#0f172a" }}>
+                          {activeOrders}
+                        </div>
+                      </div>
                     </div>
-                    <div style={{ fontSize: "14px", fontWeight: 700, color: "#0f172a" }}>
-                      {currentPreset.avgBasket}{" "}
-                      <span style={{ fontSize: "10.5px", color: "#16a34a", fontWeight: 700 }}>
-                        ↗ %29,9
-                      </span>
-                    </div>
-                  </div>
-                  <div>
-                    <div style={{ fontSize: "11px", color: "#64748b", marginBottom: "3px" }}>
-                      Fiyat Ortalaması
-                    </div>
-                    <div style={{ fontSize: "14px", fontWeight: 700, color: "#0f172a" }}>
-                      {currentPreset.avgPrice}
-                    </div>
-                  </div>
-                  <div>
-                    <div style={{ fontSize: "11px", color: "#64748b", marginBottom: "3px" }}>
-                      Ürün Ortalaması
-                    </div>
-                    <div style={{ fontSize: "14px", fontWeight: 700, color: "#0f172a" }}>
-                      {currentPreset.avgProd}
-                    </div>
-                  </div>
-                  <div>
-                    <div style={{ fontSize: "11px", color: "#64748b", marginBottom: "3px" }}>
-                      Adet Ortalaması
-                    </div>
-                    <div style={{ fontSize: "14px", fontWeight: 700, color: "#0f172a" }}>
-                      {currentPreset.avgQty}
-                    </div>
-                  </div>
-                </div>
+                  )
+                })()}
               </div>
 
-              {/* Bottom Dual Wave SVG */}
-              <div style={{ width: "100%", height: "112px", marginTop: "8px" }}>
-                <svg viewBox="0 0 400 110" style={{ width: "100%", height: "100%", display: "block" }} preserveAspectRatio="none">
-                  <defs>
-                    <linearGradient id="tsxBasketBlueGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#1976d2" stopOpacity="0.32" />
-                      <stop offset="100%" stopColor="#1976d2" stopOpacity="0.02" />
-                    </linearGradient>
-                    <linearGradient id="tsxBasketGrayGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#64748b" stopOpacity="0.25" />
-                      <stop offset="100%" stopColor="#64748b" stopOpacity="0.02" />
-                    </linearGradient>
-                  </defs>
-                  <path
-                    d="M0,70 C20,40 35,95 60,98 C85,100 110,95 140,95 C170,95 190,65 215,65 C240,65 255,95 280,82 C305,68 320,98 345,70 C370,42 385,68 400,60 L400,110 L0,110 Z"
-                    fill="url(#tsxBasketGrayGrad)"
-                  />
-                  <path
-                    d="M0,70 C20,40 35,95 60,98 C85,100 110,95 140,95 C170,95 190,65 215,65 C240,65 255,95 280,82 C305,68 320,98 345,70 C370,42 385,68 400,60"
-                    fill="none"
-                    stroke="#64748b"
-                    strokeWidth="1.8"
-                  />
-                  <path
-                    d="M0,90 C15,60 22,12 32,12 C42,12 52,92 75,98 C98,102 140,98 175,96 C210,94 220,78 240,78 C260,78 270,95 290,82 C310,69 318,45 330,45 C342,45 352,98 368,75 C384,52 392,35 400,18 L400,110 L0,110 Z"
-                    fill="url(#tsxBasketBlueGrad)"
-                  />
-                  <path
-                    d="M0,90 C15,60 22,12 32,12 C42,12 52,92 75,98 C98,102 140,98 175,96 C210,94 220,78 240,78 C260,78 270,95 290,82 C310,69 318,45 330,45 C342,45 352,98 368,75 C384,52 392,35 400,18"
-                    fill="none"
-                    stroke="#1976d2"
-                    strokeWidth="2"
-                  />
-                </svg>
+              <div
+                style={{
+                  borderTop: "1px solid #f1f5f9",
+                  backgroundColor: "#f8fafc",
+                  padding: "10px 20px",
+                  fontSize: "11px",
+                  color: "#64748b",
+                }}
+              >
+                Tüm ortalamalar gerçekleşen gerçek siparişlerden hesaplanır.
               </div>
             </div>
 
@@ -2981,22 +2981,6 @@ const EntegreShopDashboardPage = () => {
                   </div>
 
                   <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                    <button
-                      type="button"
-                      onClick={handleSimulateNewVisitor}
-                      style={{
-                        fontSize: "10px",
-                        fontWeight: 700,
-                        color: "#4338ca",
-                        backgroundColor: "#eef2ff",
-                        border: "1px solid #c7d2fe",
-                        padding: "2px 7px",
-                        borderRadius: "4px",
-                        cursor: "pointer",
-                      }}
-                    >
-                      + Canlı Test
-                    </button>
                     <span
                       style={{
                         fontSize: "11px",
@@ -3427,7 +3411,7 @@ const EntegreShopDashboardPage = () => {
               </div>
             </div>
 
-            {/* DÖNÜŞÜM ORANLARI */}
+            {/* DÖNÜŞÜM ORANLARI (CANLI HUNİ - GERÇEK VERİ) */}
             <div
               style={{
                 backgroundColor: "#ffffff",
@@ -3443,6 +3427,22 @@ const EntegreShopDashboardPage = () => {
                 </h2>
                 <span
                   style={{
+                    width: "16px",
+                    height: "16px",
+                    borderRadius: "9999px",
+                    border: "1px solid #94a3b8",
+                    color: "#64748b",
+                    fontSize: "10px",
+                    fontWeight: 700,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  ?
+                </span>
+                <span
+                  style={{
                     fontSize: "11px",
                     fontWeight: 500,
                     color: "#64748b",
@@ -3456,123 +3456,161 @@ const EntegreShopDashboardPage = () => {
                 </span>
               </div>
 
-              <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "14px" }}>
-                <span style={{ fontSize: "15px", fontWeight: 800, color: "#0f172a" }}>
-                  {currentPreset.convRate}
-                </span>
-                <span style={{ fontSize: "11px", fontWeight: 700, color: "#16a34a" }}>
-                  ↗ %12,2
-                </span>
-              </div>
+              {(() => {
+                const cr = liveApiStats?.conversionRates || {
+                  overallRate: 0,
+                  visitors: 0,
+                  cartsCreated: 0,
+                  cartsCreatedPercent: 0,
+                  checkoutInitiated: 0,
+                  checkoutInitiatedPercent: 0,
+                  addressEntered: 0,
+                  addressEnteredPercent: 0,
+                  sales: 0,
+                  salesPercent: 0,
+                }
+                const maxVal = Math.max(1, cr.visitors || 0)
+                const barWidth = (val: number) => {
+                  if (!val || val <= 0) return "4px"
+                  const pct = Math.max(3, Math.min(82, Math.round((val / maxVal) * 82)))
+                  return `${pct}%`
+                }
 
-              <div style={{ display: "flex", flexDirection: "column", gap: "12px", fontSize: "11.5px" }}>
-                <div>
-                  <div style={{ color: "#334155", fontWeight: 500, marginBottom: "4px" }}>
-                    Ziyaretçiler
-                  </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                    <div
-                      style={{
-                        height: "16px",
-                        width: "65%",
-                        backgroundColor: "#0d6efd",
-                        borderRadius: "2px",
-                      }}
-                    />
-                    <span style={{ fontWeight: 600, color: "#334155" }}>
-                      {currentPreset.visitors}
-                    </span>
-                  </div>
-                </div>
-
-                <div>
-                  <div style={{ color: "#334155", fontWeight: 500, marginBottom: "4px" }}>
-                    Oluşturulan Sepetler
-                  </div>
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                      <div
-                        style={{
-                          height: "16px",
-                          width: "12px",
-                          backgroundColor: "#0d6efd",
-                          borderRadius: "2px",
-                        }}
-                      />
-                      <span style={{ fontWeight: 600, color: "#334155" }}>
-                        {currentPreset.carts}
+                return (
+                  <>
+                    <div style={{ display: "flex", alignItems: "baseline", gap: "8px", marginBottom: "14px" }}>
+                      <span style={{ fontSize: "17px", fontWeight: 800, color: "#0f172a" }}>
+                        {formatPctTr(cr.overallRate)}
+                      </span>
+                      <span style={{ fontSize: "11px", fontWeight: 600, color: "#64748b" }}>
+                        Canlı Huni
                       </span>
                     </div>
-                    <span style={{ color: "#475569", fontWeight: 600 }}>%4,26</span>
-                  </div>
-                </div>
 
-                <div>
-                  <div style={{ color: "#334155", fontWeight: 500, marginBottom: "4px" }}>
-                    Ödeme Başlatanlar
-                  </div>
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                      <div
-                        style={{
-                          height: "16px",
-                          width: "6px",
-                          backgroundColor: "#0d6efd",
-                          borderRadius: "2px",
-                        }}
-                      />
-                      <span style={{ fontWeight: 600, color: "#334155" }}>
-                        {currentPreset.checkouts}
-                      </span>
-                    </div>
-                    <span style={{ color: "#475569", fontWeight: 600 }}>%2,04</span>
-                  </div>
-                </div>
+                    <div style={{ display: "flex", flexDirection: "column", gap: "12px", fontSize: "11.5px" }}>
+                      <div>
+                        <div style={{ color: "#334155", fontWeight: 500, marginBottom: "4px" }}>
+                          Ziyaretçiler
+                        </div>
+                        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                          <div
+                            style={{
+                              height: "16px",
+                              width: cr.visitors > 0 ? "82%" : "4px",
+                              backgroundColor: "#0d6efd",
+                              borderRadius: "2px",
+                              transition: "width 0.35s ease",
+                            }}
+                          />
+                          <span style={{ fontWeight: 700, color: "#0f172a" }}>
+                            {cr.visitors}
+                          </span>
+                        </div>
+                      </div>
 
-                <div>
-                  <div style={{ color: "#334155", fontWeight: 500, marginBottom: "4px" }}>
-                    Adres Bilgisi Girenler
-                  </div>
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                      <div
-                        style={{
-                          height: "16px",
-                          width: "5px",
-                          backgroundColor: "#0d6efd",
-                          borderRadius: "2px",
-                        }}
-                      />
-                      <span style={{ fontWeight: 600, color: "#334155" }}>
-                        {currentPreset.addresses}
-                      </span>
-                    </div>
-                    <span style={{ color: "#475569", fontWeight: 600 }}>%1,45</span>
-                  </div>
-                </div>
+                      <div>
+                        <div style={{ color: "#334155", fontWeight: 500, marginBottom: "4px" }}>
+                          Oluşturulan Sepetler
+                        </div>
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: "6px", flex: 1 }}>
+                            <div
+                              style={{
+                                height: "16px",
+                                width: barWidth(cr.cartsCreated),
+                                backgroundColor: "#0d6efd",
+                                borderRadius: "2px",
+                                transition: "width 0.35s ease",
+                              }}
+                            />
+                            <span style={{ fontWeight: 700, color: "#0f172a" }}>
+                              {cr.cartsCreated}
+                            </span>
+                          </div>
+                          <span style={{ color: "#475569", fontWeight: 600 }}>
+                            {formatPctTr(cr.cartsCreatedPercent)}
+                          </span>
+                        </div>
+                      </div>
 
-                <div>
-                  <div style={{ color: "#334155", fontWeight: 500, marginBottom: "4px" }}>
-                    Satışlar
-                  </div>
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                      <div
-                        style={{
-                          height: "16px",
-                          width: "4px",
-                          backgroundColor: "#0d6efd",
-                          borderRadius: "2px",
-                        }}
-                      />
-                      <span style={{ fontWeight: 600, color: "#334155" }}>
-                        {currentPreset.sales}
-                      </span>
+                      <div>
+                        <div style={{ color: "#334155", fontWeight: 500, marginBottom: "4px" }}>
+                          Ödeme Başlatanlar
+                        </div>
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: "6px", flex: 1 }}>
+                            <div
+                              style={{
+                                height: "16px",
+                                width: barWidth(cr.checkoutInitiated),
+                                backgroundColor: "#0d6efd",
+                                borderRadius: "2px",
+                                transition: "width 0.35s ease",
+                              }}
+                            />
+                            <span style={{ fontWeight: 700, color: "#0f172a" }}>
+                              {cr.checkoutInitiated}
+                            </span>
+                          </div>
+                          <span style={{ color: "#475569", fontWeight: 600 }}>
+                            {formatPctTr(cr.checkoutInitiatedPercent)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div>
+                        <div style={{ color: "#334155", fontWeight: 500, marginBottom: "4px" }}>
+                          Adres Bilgisi Girenler
+                        </div>
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: "6px", flex: 1 }}>
+                            <div
+                              style={{
+                                height: "16px",
+                                width: barWidth(cr.addressEntered),
+                                backgroundColor: "#0d6efd",
+                                borderRadius: "2px",
+                                transition: "width 0.35s ease",
+                              }}
+                            />
+                            <span style={{ fontWeight: 700, color: "#0f172a" }}>
+                              {cr.addressEntered}
+                            </span>
+                          </div>
+                          <span style={{ color: "#475569", fontWeight: 600 }}>
+                            {formatPctTr(cr.addressEnteredPercent)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div>
+                        <div style={{ color: "#334155", fontWeight: 500, marginBottom: "4px" }}>
+                          Tamamlanan Satışlar
+                        </div>
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: "6px", flex: 1 }}>
+                            <div
+                              style={{
+                                height: "16px",
+                                width: barWidth(cr.sales),
+                                backgroundColor: "#0d6efd",
+                                borderRadius: "2px",
+                                transition: "width 0.35s ease",
+                              }}
+                            />
+                            <span style={{ fontWeight: 700, color: "#0f172a" }}>
+                              {cr.sales}
+                            </span>
+                          </div>
+                          <span style={{ color: "#475569", fontWeight: 600 }}>
+                            {formatPctTr(cr.salesPercent)}
+                          </span>
+                        </div>
+                      </div>
                     </div>
-                    <span style={{ color: "#475569", fontWeight: 600 }}>%1,02</span>
-                  </div>
-                </div>
-              </div>
+                  </>
+                )
+              })()}
             </div>
           </div>
 
@@ -3751,20 +3789,31 @@ const EntegreShopDashboardPage = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {[
-                    { src: "facebook.com", s: 694, o: 6, r: "%0,86" },
-                    { src: "Doğrudan Ziyaret", s: 281, o: 3, r: "%1,07" },
-                    { src: "google.com", s: 74, o: 1, r: "%1,35" },
-                    { src: "com.instagram.android", s: 15, o: 0, r: "%0" },
-                    { src: "com.google.android.googlequicksearchbox", s: 6, o: 1, r: "%16,67" },
-                    { src: "threads.com", s: 2, o: 0, r: "%0" },
-                    { src: "bing.com", s: 1, o: 0, r: "%0" },
-                  ].map((row) => (
-                    <tr key={row.src} style={{ borderBottom: "1px solid #f1f5f9" }}>
-                      <td style={{ padding: "8px", color: "#334155" }}>{row.src}</td>
-                      <td style={{ padding: "8px", textAlign: "right", fontWeight: 600 }}>{row.s}</td>
-                      <td style={{ padding: "8px", textAlign: "right", fontWeight: 600 }}>{row.o}</td>
-                      <td style={{ padding: "8px", textAlign: "right", color: "#475569" }}>{row.r}</td>
+                  {(
+                    Array.isArray(liveApiStats?.trafficSources) && liveApiStats.trafficSources.length > 0
+                      ? liveApiStats.trafficSources
+                      : [
+                          { key: "instagram", source: "instagram.com (Reels / Story)", sessions: 0, orders: 0, conversionRate: 0 },
+                          { key: "facebook", source: "facebook.com (Meta Ads)", sessions: 0, orders: 0, conversionRate: 0 },
+                          { key: "google", source: "google.com (Arama / Ads)", sessions: 0, orders: 0, conversionRate: 0 },
+                          { key: "tiktok", source: "tiktok.com", sessions: 0, orders: 0, conversionRate: 0 },
+                          { key: "direct", source: "Doğrudan (cizgibutik.com)", sessions: 0, orders: 0, conversionRate: 0 },
+                        ]
+                  ).map((row: any) => (
+                    <tr key={row.key || row.source} style={{ borderBottom: "1px solid #f1f5f9" }}>
+                      <td style={{ padding: "8px", color: "#334155", fontWeight: 500 }}>{row.source}</td>
+                      <td style={{ padding: "8px", textAlign: "right", fontWeight: 600, color: "#0f172a" }}>{row.sessions ?? 0}</td>
+                      <td style={{ padding: "8px", textAlign: "right", fontWeight: 600, color: "#0f172a" }}>{row.orders ?? 0}</td>
+                      <td
+                        style={{
+                          padding: "8px",
+                          textAlign: "right",
+                          fontWeight: (row.conversionRate || 0) > 0 ? 700 : 500,
+                          color: (row.conversionRate || 0) > 0 ? "#16a34a" : "#64748b",
+                        }}
+                      >
+                        {formatPctTr(row.conversionRate || 0)}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

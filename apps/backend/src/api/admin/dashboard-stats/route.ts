@@ -1,6 +1,12 @@
 import { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { Pool } from "pg"
 import { getGaRealtimeStats } from "../pixel-settings/route"
+import {
+  classifyTrafficSource,
+  queryStoreAnalytics,
+  TRAFFIC_CHANNELS,
+  TrafficSourceKey,
+} from "../../../utils/analytics-tracker"
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL || "postgres://postgres@localhost:5432/medusa_v2_ikinci"
@@ -423,12 +429,40 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
       console.error("Dashboard stats query error (all-time):", dbErr)
     }
 
-    const dailyAvgRevenue = parseFloat((dbAllTimeRevenue / daysActive).toFixed(2))
-    const dailyAvgOrders = parseFloat((dbAllTimeCount / daysActive).toFixed(1))
+    // Fetch current month real revenue & order count for Satış Performansı card
+    let monthOrders = 0
+    let monthRevenue = 0
+    const nowTr = new Date(Date.now() + 3 * 60 * 60 * 1000)
+    const monthStart = new Date(Date.UTC(nowTr.getUTCFullYear(), nowTr.getUTCMonth(), 1, -3, 0, 0))
+    const daysElapsedInMonth = Math.max(1, nowTr.getUTCDate())
+    const totalDaysInMonth = new Date(nowTr.getUTCFullYear(), nowTr.getUTCMonth() + 1, 0).getDate()
+    try {
+      const monthRes = await pool.query(
+        `
+        SELECT COUNT(o.id) as count, COALESCE(SUM(CAST(os.totals->>'current_order_total' AS numeric)), 0) as total
+        FROM "order" o
+        LEFT JOIN "order_summary" os ON os.order_id = o.id
+        WHERE o.deleted_at IS NULL AND o.status != 'draft' AND o.status != 'canceled'
+          AND o.created_at >= $1
+        `,
+        [monthStart.toISOString()]
+      )
+      if (monthRes.rows?.[0]) {
+        monthOrders = parseInt(monthRes.rows[0].count || "0", 10)
+        monthRevenue = parseFloat(monthRes.rows[0].total || "0") / 100
+      }
+    } catch (dbErr) {
+      console.error("Dashboard stats query error (month):", dbErr)
+    }
+
+    const dailyAvgRevenue = parseFloat((monthRevenue / daysElapsedInMonth).toFixed(2))
+    const dailyAvgOrders = parseFloat((monthOrders / daysElapsedInMonth).toFixed(1))
+    const projectedMonthRevenue = parseFloat((dailyAvgRevenue * totalDaysInMonth).toFixed(2))
+    const projectedMonthOrders = Math.round(dailyAvgOrders * totalDaysInMonth)
     const weeklyAvgRevenue = parseFloat((dailyAvgRevenue * 7).toFixed(2))
     const weeklyAvgOrders = parseFloat((dailyAvgOrders * 7).toFixed(1))
-    const monthlyAvgRevenue = parseFloat((dailyAvgRevenue * 30).toFixed(2))
-    const monthlyAvgOrders = parseFloat((dailyAvgOrders * 30).toFixed(1))
+    const monthlyAvgRevenue = projectedMonthRevenue
+    const monthlyAvgOrders = projectedMonthOrders
 
     // Calculate cart summary dynamically
     const averageCart = realOrderCount > 0 ? parseFloat((realTotalRevenue / realOrderCount).toFixed(2)) : 0
@@ -436,7 +470,8 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
     const averageProductCount = realOrderCount > 0 ? parseFloat((realUniqueItemsCount / realOrderCount).toFixed(1)) : 0
     const averagePrice = realItemQuantitySum > 0 ? parseFloat((realUnitPriceSum / realItemQuantitySum).toFixed(2)) : 0
 
-    // No mock best sellers
+    // Real analytics from PostgreSQL store_analytics_sessions
+    const storeAnalytics = await queryStoreAnalytics(start, end)
 
     // Fetch number of active carts in the last 30 minutes
     let activeCartsCount = 0
@@ -454,23 +489,75 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
     }
 
     const gaRealtime = await getGaRealtimeStats(activeCartsCount)
-    const activeVisitorsCount = gaRealtime.count
-    const desktopPercent = gaRealtime.desktopPercent
-    const mobilePercent = gaRealtime.mobilePercent
+    const useDbRealtime = storeAnalytics.activeRealtime.count > 0
+    const activeVisitorsCount = useDbRealtime
+      ? storeAnalytics.activeRealtime.count
+      : gaRealtime.count
+    const desktopPercent = useDbRealtime
+      ? storeAnalytics.activeRealtime.desktopPercent
+      : gaRealtime.desktopPercent
+    const mobilePercent = useDbRealtime
+      ? storeAnalytics.activeRealtime.mobilePercent
+      : gaRealtime.mobilePercent
 
-    let conversionCarts = realCartsCount
-    let conversionCheckout = realCartsWithEmailCount
-    let conversionAddress = realCartsWithAddressCount
+    // Real Conversion Funnel (Canlı Huni)
+    const conversionCarts = Math.max(storeAnalytics.funnel.carts, realCartsCount)
+    const conversionCheckout = Math.max(storeAnalytics.funnel.checkouts, realCartsWithEmailCount)
+    const conversionAddress = Math.max(storeAnalytics.funnel.addresses, realCartsWithAddressCount)
+    const conversionVisitors = Math.max(
+      storeAnalytics.funnel.visitors,
+      conversionCarts,
+      totalOrders
+    )
 
-    // Without an anonymous tracking service, we assume carts = visitors.
-    const conversionVisitors = Math.max(conversionCarts, totalOrders)
-    const conversionOverallRate = conversionVisitors > 0 ? parseFloat(((totalOrders / conversionVisitors) * 100).toFixed(2)) : 0
-    const cartsCreatedPercent = conversionVisitors > 0 ? parseFloat(((conversionCarts / conversionVisitors) * 100).toFixed(2)) : 0
-    const checkoutInitiatedPercent = conversionVisitors > 0 ? parseFloat(((conversionCheckout / conversionVisitors) * 100).toFixed(2)) : 0
-    const addressEnteredPercent = conversionVisitors > 0 ? parseFloat(((conversionAddress / conversionVisitors) * 100).toFixed(2)) : 0
+    const pct = (part: number, whole: number) =>
+      whole > 0 ? parseFloat(((part / whole) * 100).toFixed(2)) : 0
 
-    // Traffic Sources distribution - currently no real data source in standard Medusa DB
-    const trafficSources: any[] = []
+    const conversionOverallRate = pct(totalOrders, conversionVisitors)
+    const cartsCreatedPercent = pct(conversionCarts, conversionVisitors)
+    const checkoutInitiatedPercent = pct(conversionCheckout, conversionVisitors)
+    const addressEnteredPercent = pct(conversionAddress, conversionVisitors)
+
+    // Real Traffic Sources (5 channels: Instagram, Facebook, Google, TikTok, Direct)
+    const orderSalesByChannel: Record<TrafficSourceKey, number> = {
+      instagram: 0,
+      facebook: 0,
+      google: 0,
+      tiktok: 0,
+      direct: 0,
+    }
+    if (ordersRes && Array.isArray(ordersRes.rows)) {
+      for (const row of ordersRes.rows) {
+        const m = row.metadata || {}
+        const srcKey = classifyTrafficSource({
+          traffic_source: m.traffic_source,
+          utm_source: m.utm_source,
+          utm_medium: m.utm_medium,
+          referrer: m.referrer || m.traffic_referrer,
+        })
+        orderSalesByChannel[srcKey] += 1
+      }
+    }
+
+    const trafficSources = TRAFFIC_CHANNELS.map((ch) => {
+      const dbSess = storeAnalytics.trafficMap[ch.key]?.sessions || 0
+      const dbPurch = storeAnalytics.trafficMap[ch.key]?.purchases || 0
+      const sales = Math.max(orderSalesByChannel[ch.key] || 0, dbPurch)
+      const sessions = Math.max(dbSess, sales)
+      const rate = sessions > 0 ? parseFloat(((sales / sessions) * 100).toFixed(2)) : 0
+      return {
+        key: ch.key,
+        source: ch.label,
+        sessions,
+        orders: sales,
+        conversionRate: rate,
+      }
+    })
+
+    const activeOrdersCount = Math.max(
+      0,
+      realOrderCount - dbIptalEdilenCount - dbIadeEdilenCount
+    )
 
     res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate")
     res.setHeader("Pragma", "no-cache")
@@ -488,17 +575,21 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
           iadeEdilen: iadeEdilenCount,
           circleCount: onayBekleyenCount + iadeEdilenCount,
           channels: [
-            { name: "cizgibutik.com (Web Mağaza)", count: realOrderCount },
-            { name: "N11", count: "-" },
-            { name: "Hepsiburada", count: "-" },
-            { name: "Trendyol", count: "-" }
+            { name: "EntegreShop Mağaza", count: realOrderCount },
+            { name: "Trendyol", count: 0 },
+            { name: "N11", count: 0 },
+            { name: "Hepsiburada", count: 0 }
           ]
         },
         salesPerformance: {
           totalRevenue: parseFloat(totalRevenue.toFixed(2)),
           totalOrders,
+          monthRevenue: parseFloat(monthRevenue.toFixed(2)),
+          monthOrders,
           dailyAvgRevenue,
           dailyAvgOrders,
+          projectedMonthRevenue,
+          projectedMonthOrders,
           weeklyAvgRevenue,
           weeklyAvgOrders,
           monthlyAvgRevenue,
@@ -508,13 +599,15 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
           averageCart,
           averagePrice,
           averageProductCount,
-          averageQuantityCount
+          averageQuantityCount,
+          totalSoldItems: realItemQuantitySum,
+          activeOrdersCount
         },
         activeVisitors: {
           count: activeVisitorsCount,
           desktopPercent,
           mobilePercent,
-          source: gaRealtime.source,
+          source: useDbRealtime ? "postgres_realtime" : gaRealtime.source,
           sessions: gaRealtime.sessions,
           minuteHistory: gaRealtime.minuteHistory,
         },
