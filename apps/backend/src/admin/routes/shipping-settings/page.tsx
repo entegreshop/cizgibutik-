@@ -1118,44 +1118,51 @@ const ShippingSettingsPage = () => {
       {/* ─── Cargo Company Edit Modal (9 Nolu Kargo Firması) ───────────────────── */}
       {cargoModalOpen && (
         <div
-          className="fixed inset-0 z-[120] bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-[120] bg-slate-900/55 backdrop-blur-[1.5px] flex items-center justify-center p-4"
           onClick={() => setCargoModalOpen(false)}
         >
           <div
-            className="bg-white w-full max-w-[650px] rounded-[6px] shadow-2xl overflow-hidden border border-gray-200"
+            className="bg-white w-full max-w-[680px] rounded-lg shadow-2xl ring-1 ring-slate-900/10 overflow-hidden border border-[#cfd6e0]"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Blue Modal Header */}
-            <div className="bg-[#0b5ed7] px-6 pt-4 pb-0 text-white">
+            {/* Gümüş-Gri Çizgili Modal Header (4. Görsel Birebir) */}
+            <div
+              style={{
+                backgroundColor: "#e9ecf1",
+                backgroundImage:
+                  "repeating-linear-gradient(-45deg, rgba(255,255,255,0.35) 0px, rgba(255,255,255,0.35) 14px, transparent 14px, transparent 28px)",
+              }}
+              className="px-6 pt-4 pb-0 border-b border-[#cfd6e0] select-none"
+            >
               <div className="flex items-start justify-between mb-3">
-                <div>
-                  <div className="text-[11px] text-white/80 font-medium">
+                <div className="flex flex-col gap-0.5">
+                  <div className="text-[12px] text-slate-600 font-semibold tracking-tight">
                     Kargo Firmaları
                   </div>
-                  <div className="text-[18px] font-bold tracking-tight">
+                  <div className="text-[18px] font-extrabold text-slate-900 tracking-tight">
                     {cargoModalForm.id} Nolu Kargo Firması
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setCargoModalOpen(false)}
-                  className="w-7 h-7 rounded-full hover:bg-white/15 flex items-center justify-center text-white/90 text-[18px] font-bold transition-colors"
+                  className="w-8 h-8 rounded-lg bg-white/85 hover:bg-white border border-slate-300 text-slate-700 hover:text-slate-900 font-bold flex items-center justify-center shadow-2xs transition cursor-pointer"
                 >
-                  ×
+                  ✕
                 </button>
               </div>
               {/* Tabs */}
-              <div className="flex items-center gap-6 text-[11.5px] font-semibold">
+              <div className="flex items-center gap-6 text-[12px] font-semibold">
                 <button
                   type="button"
                   onClick={() => setCargoModalTab("genel")}
-                  className={`pb-2.5 border-b-2 flex items-center gap-1.5 transition-colors ${
+                  className={`pb-2.5 border-b-2 flex items-center gap-1.5 transition-colors cursor-pointer ${
                     cargoModalTab === "genel"
-                      ? "border-white text-white"
-                      : "border-transparent text-white/75 hover:text-white"
+                      ? "border-slate-900 text-slate-900 font-bold"
+                      : "border-transparent text-slate-600 hover:text-slate-900"
                   }`}
                 >
-                  <span className="w-3.5 h-3.5 rounded-full bg-white text-[#0b5ed7] text-[9px] font-black flex items-center justify-center">
+                  <span className="w-4 h-4 rounded-full bg-slate-800 text-white text-[10px] font-black flex items-center justify-center">
                     i
                   </span>
                   Genel Bilgiler
@@ -1163,10 +1170,10 @@ const ShippingSettingsPage = () => {
                 <button
                   type="button"
                   onClick={() => setCargoModalTab("api")}
-                  className={`pb-2.5 border-b-2 flex items-center gap-1.5 transition-colors ${
+                  className={`pb-2.5 border-b-2 flex items-center gap-1.5 transition-colors cursor-pointer ${
                     cargoModalTab === "api"
-                      ? "border-white text-white"
-                      : "border-transparent text-white/75 hover:text-white"
+                      ? "border-slate-900 text-slate-900 font-bold"
+                      : "border-transparent text-slate-600 hover:text-slate-900"
                   }`}
                 >
                   <span>&lt;/&gt;</span> API Ayarları
@@ -1174,10 +1181,10 @@ const ShippingSettingsPage = () => {
                 <button
                   type="button"
                   onClick={() => setCargoModalTab("bolgeler")}
-                  className={`pb-2.5 border-b-2 flex items-center gap-1.5 transition-colors ${
+                  className={`pb-2.5 border-b-2 flex items-center gap-1.5 transition-colors cursor-pointer ${
                     cargoModalTab === "bolgeler"
-                      ? "border-white text-white"
-                      : "border-transparent text-white/75 hover:text-white"
+                      ? "border-slate-900 text-slate-900 font-bold"
+                      : "border-transparent text-slate-600 hover:text-slate-900"
                   }`}
                 >
                   <span>🌍</span> Bölgeler
@@ -1185,10 +1192,10 @@ const ShippingSettingsPage = () => {
                 <button
                   type="button"
                   onClick={() => setCargoModalTab("saatler")}
-                  className={`pb-2.5 border-b-2 flex items-center gap-1.5 transition-colors ${
+                  className={`pb-2.5 border-b-2 flex items-center gap-1.5 transition-colors cursor-pointer ${
                     cargoModalTab === "saatler"
-                      ? "border-white text-white"
-                      : "border-transparent text-white/75 hover:text-white"
+                      ? "border-slate-900 text-slate-900 font-bold"
+                      : "border-transparent text-slate-600 hover:text-slate-900"
                   }`}
                 >
                   <span>🕒</span> Teslimat Saatleri

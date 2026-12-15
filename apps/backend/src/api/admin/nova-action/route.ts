@@ -1,11 +1,13 @@
 import { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { Modules } from "@medusajs/framework/utils"
 import {
+  classifyNovaStatus,
   createNovaConsignment,
   deleteNovaConsignment,
   getNovaBarcode,
   getNovaMovements,
   getNovaTrackingUrl,
+  syncNovaOrdersStatus,
   testNovaConnection,
 } from "../../../utils/nova-cargo"
 import { buildNovaConsignmentFromOrder } from "../../../subscribers/nova-cargo-notifier"
@@ -14,6 +16,89 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   if (req.query.test === "1" || req.query.test === "true") {
     const testResult = await testNovaConnection()
     return res.status(testResult.success ? 200 : 400).json(testResult)
+  }
+
+  // Bulk live sync for all active Nova Kargo orders
+  if (req.query.sync === "1" || req.query.sync === "true") {
+    try {
+      const syncRes = await syncNovaOrdersStatus(req.scope)
+      return res.json(syncRes)
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: err?.message || "Kargo senkronizasyon hatası",
+      })
+    }
+  }
+
+  // Single order live movement sync + timeline return
+  const syncOrderId = req.query.sync_order_id as string
+  if (syncOrderId) {
+    try {
+      const query = req.scope.resolve("query")
+      const orderModuleService = req.scope.resolve(Modules.ORDER)
+      const { data: orders } = await query.graph({
+        entity: "order",
+        fields: ["id", "display_id", "metadata"],
+        filters: { id: syncOrderId },
+      })
+      const order = orders?.[0]
+      if (!order) {
+        return res.status(404).json({ success: false, error: "Sipariş bulunamadı" })
+      }
+      const m = order.metadata || {}
+      const bc = String(m.nova_barcode || m.carrier_barcode || "").trim()
+      if (!bc) {
+        return res.status(400).json({ success: false, error: "Bu siparişe ait Nova Kargo barkodu yok." })
+      }
+
+      const movRes = await getNovaMovements(bc)
+      if (!movRes.success || !movRes.data) {
+        return res.json({
+          success: true,
+          pending: true,
+          message: movRes.error || "Gönderi henüz kargo şubesi tarafından fiziki kabul edilmedi.",
+          movements: Array.isArray(m.nova_movements) ? m.nova_movements : [],
+        })
+      }
+
+      const d = movRes.data
+      const classified = classifyNovaStatus(
+        d.statu_no,
+        d.durum,
+        d.sonuc_durum || d.sonuc_aciklama
+      )
+
+      const nextMeta: Record<string, any> = {
+        ...m,
+        delivery_status: classified.delivery_status,
+        nova_status_code: classified.statusCode,
+        nova_status_label: classified.label,
+        nova_cargo_phase: classified.phase,
+        nova_sonuc: d.sonuc_durum || d.sonuc_aciklama || "",
+        nova_sube: d.varis_subesi || "",
+        nova_last_movement_at: d.sonuc_tarihi || d.kabul_tarihi || "",
+        nova_tracking_url: d.url || getNovaTrackingUrl(bc),
+        nova_movements: Array.isArray(d.hareketler) ? d.hareketler : [],
+        nova_last_sync: new Date().toISOString(),
+      }
+
+      await orderModuleService.updateOrders(syncOrderId, { metadata: nextMeta })
+
+      return res.json({
+        success: true,
+        delivery_status: classified.delivery_status,
+        phase: classified.phase,
+        status_code: classified.statusCode,
+        status_label: classified.label,
+        sube: d.varis_subesi || "",
+        sonuc: d.sonuc_durum || d.sonuc_aciklama || "",
+        tracking_url: nextMeta.nova_tracking_url,
+        movements: nextMeta.nova_movements,
+      })
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || "Hareket sorgulama hatası" })
+    }
   }
 
   const trackBarcode = req.query.track as string
@@ -66,12 +151,18 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
         "id",
         "display_id",
         "total",
+        "shipping_total",
+        "discount_total",
         "summary.*",
         "metadata",
         "shipping_address.*",
+        "shipping_methods.*",
         "customer.*",
         "items.title",
         "items.quantity",
+        "items.unit_price",
+        "items.discount_total",
+        "items.metadata",
       ],
       filters: { id: order_id },
     })

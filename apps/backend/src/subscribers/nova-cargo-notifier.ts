@@ -87,6 +87,91 @@ function resolveProvinceAndCounty(addr: any): { provinceName: string; countyName
   }
 }
 
+export function calculateOrderGrandTotalTl(order: any): number {
+  const metadata = order.metadata || {}
+  const items = Array.isArray(order.items) ? order.items : []
+
+  const regularItems = items.filter(
+    (item: any) => !item?.title?.includes("Kapıda") && !item?.metadata?.is_cod_fee
+  )
+
+  const subtotalVal = regularItems.reduce(
+    (acc: number, item: any) =>
+      acc + (Number(item?.unit_price || 0) / 100) * Number(item?.quantity || 1),
+    0
+  )
+
+  const metaOption = String(metadata.payment_option || "").toLowerCase()
+  const payMethodLabel = String(metadata.secilen_odeme_yontemi || "")
+  const isCodMethod =
+    metaOption === "cash_on_delivery" ||
+    metaOption === "card_on_delivery" ||
+    metaOption === "cod_cash" ||
+    metaOption === "cod_cc" ||
+    metadata.is_cod === true ||
+    payMethodLabel.includes("Kapıda")
+
+  const couponCode = String(
+    metadata.coupon_code || metadata.coupon || metadata.promo_code || ""
+  ).trim()
+  const hasRealCoupon = couponCode.length > 0
+
+  const itemsDiscountVal = items.reduce(
+    (acc: number, it: any) => acc + Number(it?.discount_total || 0) / 100,
+    0
+  )
+
+  let discountVal = 0
+  if (hasRealCoupon) {
+    if (itemsDiscountVal > 0) {
+      discountVal = itemsDiscountVal
+    } else {
+      const rawDiscount = Number(order.discount_total || 0) / 100
+      if (rawDiscount > 0 && Math.abs(rawDiscount - 150) > 0.01) {
+        discountVal = rawDiscount
+      }
+    }
+  }
+
+  const rawShipping =
+    order.shipping_methods?.[0]?.amount !== undefined
+      ? Number(order.shipping_methods[0].amount)
+      : order.shipping_total !== undefined && Number(order.shipping_total) > 0
+      ? Number(order.shipping_total)
+      : null
+  const metaShipping =
+    metadata.shipping_fee !== undefined ? Number(metadata.shipping_fee) : null
+
+  let shippingVal = 0
+  if (rawShipping !== null && rawShipping > 0) {
+    shippingVal = rawShipping / 100
+  } else if (metaShipping !== null && metaShipping > 0) {
+    shippingVal = metaShipping
+  } else if (isCodMethod || subtotalVal - discountVal < 3000) {
+    shippingVal = 150
+  }
+
+  const rawFee =
+    metadata.payment_fee !== undefined
+      ? Number(metadata.payment_fee)
+      : metadata.cod_fee_amount !== undefined
+      ? Number(metadata.cod_fee_amount) / 100
+      : 0
+  const paymentFeeVal = rawFee > 0 ? rawFee : isCodMethod ? 40 : 0
+
+  if (subtotalVal > 0) {
+    return Math.max(0, subtotalVal - discountVal) + shippingVal + paymentFeeVal
+  }
+
+  // Fallback if items were not loaded: Medusa stores totals in kuruş (cents)
+  const fallbackKurus = Number(
+    order.summary?.current_order_total ?? order.total ?? 0
+  )
+  return Number.isFinite(fallbackKurus) && fallbackKurus > 0
+    ? fallbackKurus / 100
+    : 0
+}
+
 export function buildNovaConsignmentFromOrder(order: any): NovaConsignmentData {
   const metadata = order.metadata || {}
   const addr = order.shipping_address || {}
@@ -118,12 +203,19 @@ export function buildNovaConsignmentFromOrder(order: any): NovaConsignmentData {
     paymentOption === "cod_cc" ||
     paymentOption === "kapida_kart"
 
-  const itemsSummary = Array.isArray(order.items) && order.items.length > 0
-    ? order.items
-        .map((i: any) => `${i.quantity || 1}x ${i.title || "Ürün"}`)
-        .join(", ")
-        .slice(0, 180)
-    : `Sipariş #${order.display_id || order.id}`
+  const regularItems = Array.isArray(order.items)
+    ? order.items.filter(
+        (i: any) => !i?.title?.includes("Kapıda") && !i?.metadata?.is_cod_fee
+      )
+    : []
+
+  const itemsSummary =
+    regularItems.length > 0
+      ? regularItems
+          .map((i: any) => `${i.quantity || 1}x ${i.title || "Ürün"}`)
+          .join(", ")
+          .slice(0, 180)
+      : `Sipariş #${order.display_id || order.id}`
 
   const orderNumber = order.display_id ? String(order.display_id) : String(order.id)
 
@@ -147,16 +239,11 @@ export function buildNovaConsignmentFromOrder(order: any): NovaConsignmentData {
     send_sms: 1,
   }
 
-  // Medusa v2 stores order.total directly in major currency units (TL)
+  // Send exact Grand Total in TL (matching admin order modal: subtotal - discount + shipping + COD fee)
   if (isCodCash || isCodCard) {
-    const rawTotal =
-      order.summary?.current_order_total ??
-      metadata.grand_total ??
-      order.total ??
-      0
-    const numericTotal = Number(rawTotal)
-    if (Number.isFinite(numericTotal) && numericTotal > 0) {
-      consignmentData.amount = numericTotal.toFixed(2)
+    const grandTotalTl = calculateOrderGrandTotalTl(order)
+    if (Number.isFinite(grandTotalTl) && grandTotalTl > 0) {
+      consignmentData.amount = grandTotalTl.toFixed(2)
     }
   }
 
@@ -182,12 +269,18 @@ export default async function novaCargoNotifierHandler({
         "id",
         "display_id",
         "total",
+        "shipping_total",
+        "discount_total",
         "summary.*",
         "metadata",
         "shipping_address.*",
+        "shipping_methods.*",
         "customer.*",
         "items.title",
         "items.quantity",
+        "items.unit_price",
+        "items.discount_total",
+        "items.metadata",
       ],
       filters: { id: orderId },
     })

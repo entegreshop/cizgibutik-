@@ -152,7 +152,7 @@ interface CustomOrder {
   payment_fee?: number // TL
   payment_method: string // human readable e.g. "Kapıda Nakit Ödeme"
   payment_option: "paytr" | "bank_transfer" | "cash_on_delivery" | "card_on_delivery"
-  status: "onay_bekleyen" | "hazirlanan" | "kargolanan" | "teslim_edilen" | "iade_edilen" | "iptal_edilen" | "odeme_hatasi" | "tum_siparisler"
+  status: "onay_bekleyen" | "hazirlanan" | "kargolanan" | "teslim_edilen" | "iade_edilen" | "sorunlu" | "iptal_edilen" | "odeme_hatasi" | "tum_siparisler"
   carrier_name: string // e.g. "KARGOİST", "INTERLINE KARGO"
   carrier_barcode?: string
   created_at: string // format DD.MM.YYYY HH:MM
@@ -209,6 +209,75 @@ const SiparisYonetimiPage = () => {
   // tabs: "onay_bekleyen" | "hazirlanan" | "kargolanan" | "teslim_edilen" | "iade_edilen" | "iptal_edilen" | "tum_siparisler" | "odeme_hatasi"
   const [activeTab, setActiveTab] = useState<string>("tum_siparisler")
   const [lastSyncedSearch, setLastSyncedSearch] = useState<string>("")
+  const [syncingNovaCargo, setSyncingNovaCargo] = useState<boolean>(false)
+  const [syncingOrderTrackId, setSyncingOrderTrackId] = useState<string | null>(null)
+  const [liveCargoMovements, setLiveCargoMovements] = useState<Record<string, any[]>>({})
+
+  const handleSyncAllNovaCargo = async (silent = false) => {
+    if (syncingNovaCargo) return
+    setSyncingNovaCargo(true)
+    try {
+      const res = await fetch("/admin/nova-action?sync=1")
+      const data = await res.json().catch(() => ({}))
+      if (res.ok && data?.success) {
+        if (data.updated > 0 || !silent) {
+          const refreshRes = await fetch(ADMIN_ORDERS_URL)
+          const refreshData = await refreshRes.json().catch(() => null)
+          if (refreshData && refreshData.orders) {
+            setRealOrders(refreshData.orders)
+          }
+        }
+        if (!silent) {
+          showSuccess(
+            `Kargo hareketleri güncellendi (${data.checked || 0} kargo tarandı, ${data.updated || 0} güncellendi · Teslim: ${data.summary?.teslim || 0}, Dağıtımda: ${data.summary?.dagitimda || 0}, Sorunlu: ${data.summary?.sorunlu || 0}, İade: ${data.summary?.iade || 0})`
+          )
+        }
+      } else if (!silent) {
+        alert(data?.error || "Kargo hareketleri güncellenemedi.")
+      }
+    } catch (e: any) {
+      if (!silent) alert(e?.message || "Kargo senkronizasyon hatası.")
+    } finally {
+      setSyncingNovaCargo(false)
+    }
+  }
+
+  const handleSyncSingleOrderCargo = async (orderId: string) => {
+    setSyncingOrderTrackId(orderId)
+    try {
+      const res = await fetch(`/admin/nova-action?sync_order_id=${encodeURIComponent(orderId)}`)
+      const data = await res.json().catch(() => ({}))
+      if (res.ok && data?.success) {
+        if (Array.isArray(data.movements)) {
+          setLiveCargoMovements((prev) => ({ ...prev, [orderId]: data.movements }))
+        }
+        const refreshRes = await fetch(ADMIN_ORDERS_URL)
+        const refreshData = await refreshRes.json().catch(() => null)
+        if (refreshData && refreshData.orders) {
+          setRealOrders(refreshData.orders)
+        }
+        if (data.pending) {
+          showSuccess(data.message || "Gönderi henüz kargo şubesi tarafından fiziki kabul edilmedi.")
+        } else {
+          showSuccess(`Canlı Kargo Durumu: ${data.status_label || "Güncellendi"}`)
+        }
+      } else {
+        alert(data?.error || "Kargo hareketi sorgulanamadı.")
+      }
+    } catch (e: any) {
+      alert(e?.message || "Hareket sorgulama hatası.")
+    } finally {
+      setSyncingOrderTrackId(null)
+    }
+  }
+
+  // Arka planda sayfa açıldığında Nova Kargo hareketlerini 1 kez sessizce senkronize et
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      handleSyncAllNovaCargo(true)
+    }, 1800)
+    return () => clearTimeout(timer)
+  }, [])
 
   useEffect(() => {
     const syncFromUrl = () => {
@@ -237,6 +306,8 @@ const SiparisYonetimiPage = () => {
             "onay_bekleyen",
             "hazirlanan",
             "kargolanan",
+            "dagitimda",
+            "sorunlu",
             "teslim_edilen",
             "iade_edilen",
             "iptal_edilen",
@@ -943,6 +1014,8 @@ const SiparisYonetimiPage = () => {
       if (activeTab === "onay_bekleyen") return o.status === "onay_bekleyen"
       if (activeTab === "hazirlanan") return o.status === "hazirlanan"
       if (activeTab === "kargolanan") return o.status === "kargolanan"
+      if (activeTab === "dagitimda") return o.status === "kargolanan" && (o.metadata?.nova_cargo_phase === "dagitimda" || Boolean(o.metadata?.nova_barcode))
+      if (activeTab === "sorunlu") return o.status === "sorunlu"
       if (activeTab === "teslim_edilen") return o.status === "teslim_edilen"
       if (activeTab === "iade_edilen") return o.status === "iade_edilen"
       if (activeTab === "iptal_edilen") return o.status === "iptal_edilen"
@@ -3182,6 +3255,78 @@ const SiparisYonetimiPage = () => {
         )}
         </div>
 
+        {/* CANLI KARGO DURUM ÖZETİ & HIZLI FİLTRE BARI */}
+        <div className="mb-3 bg-white border border-slate-200 rounded-md px-4 py-2.5 shadow-2xs flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11.5px] font-bold text-slate-500 mr-1">Canlı Kargo Takip:</span>
+            <button
+              type="button"
+              onClick={() => setActiveTab("tum_siparisler")}
+              className={`px-2.5 py-1 rounded-full text-[11.5px] font-semibold border transition-colors cursor-pointer ${
+                activeTab === "tum_siparisler"
+                  ? "bg-slate-900 text-white border-slate-900"
+                  : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+              }`}
+            >
+              Tümü ({currentOrders.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("dagitimda")}
+              className={`px-2.5 py-1 rounded-full text-[11.5px] font-semibold border transition-colors cursor-pointer ${
+                activeTab === "dagitimda"
+                  ? "bg-sky-600 text-white border-sky-600"
+                  : "bg-sky-50 text-sky-700 border-sky-200 hover:bg-sky-100"
+              }`}
+            >
+              Dağıtımda ({currentOrders.filter((o) => o.status === "kargolanan").length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("sorunlu")}
+              className={`px-2.5 py-1 rounded-full text-[11.5px] font-semibold border transition-colors cursor-pointer ${
+                activeTab === "sorunlu"
+                  ? "bg-orange-600 text-white border-orange-600"
+                  : "bg-orange-50 text-orange-700 border-orange-200 hover:bg-orange-100"
+              }`}
+            >
+              Sorunlu ({currentOrders.filter((o) => o.status === "sorunlu").length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("teslim_edilen")}
+              className={`px-2.5 py-1 rounded-full text-[11.5px] font-semibold border transition-colors cursor-pointer ${
+                activeTab === "teslim_edilen"
+                  ? "bg-emerald-600 text-white border-emerald-600"
+                  : "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
+              }`}
+            >
+              Teslim Edildi ({currentOrders.filter((o) => o.status === "teslim_edilen").length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("iade_edilen")}
+              className={`px-2.5 py-1 rounded-full text-[11.5px] font-semibold border transition-colors cursor-pointer ${
+                activeTab === "iade_edilen"
+                  ? "bg-rose-600 text-white border-rose-600"
+                  : "bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100"
+              }`}
+            >
+              İade ({currentOrders.filter((o) => o.status === "iade_edilen").length})
+            </button>
+          </div>
+
+          <button
+            type="button"
+            disabled={syncingNovaCargo}
+            onClick={() => handleSyncAllNovaCargo(false)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#1565c0] hover:bg-[#0d47a1] disabled:opacity-60 text-white text-[11.5px] font-bold shadow-2xs transition-colors cursor-pointer"
+          >
+            <ArrowPath className={`w-3.5 h-3.5 ${syncingNovaCargo ? "animate-spin" : ""}`} />
+            <span>{syncingNovaCargo ? "Kargolar Güncelleniyor..." : "Kargo Durumlarını Güncelle"}</span>
+          </button>
+        </div>
+
         {/* ORDER LIST TABLE (Görsel 1 & Preview Birebir) */}
         {loading ? (
           <div className="bg-white border border-slate-200 rounded-md p-16 flex flex-col items-center justify-center gap-3 shadow-2xs">
@@ -3339,36 +3484,61 @@ const SiparisYonetimiPage = () => {
                             </div>
                           </td>
                           <td className="py-3.5 px-4 w-40">
-                            {order.status === "teslim_edilen" && (
-                              <span className="inline-flex items-center justify-center h-[31px] px-3.5 rounded-[5px] border border-[#10b981] bg-white text-[#059669] text-[12.5px] font-semibold leading-none whitespace-nowrap">
-                                Teslim Edildi
-                              </span>
-                            )}
-                            {order.status === "kargolanan" && (
-                              <span className="inline-flex items-center justify-center h-[31px] px-3.5 rounded-[5px] border border-[#f59e0b] bg-white text-[#d97706] text-[12.5px] font-semibold leading-none whitespace-nowrap">
-                                Kargolandı
-                              </span>
-                            )}
-                            {order.status === "hazirlanan" && (
-                              <span className="inline-flex items-center justify-center h-[31px] px-3.5 rounded-[5px] border border-[#9333ea] bg-white text-[#9333ea] text-[12.5px] font-semibold leading-none whitespace-nowrap">
-                                Hazırlanıyor
-                              </span>
-                            )}
-                            {order.status === "onay_bekleyen" && (
-                              <span className="inline-flex items-center justify-center h-[31px] px-3.5 rounded-[5px] border border-slate-400 bg-white text-slate-600 text-[12.5px] font-semibold leading-none whitespace-nowrap">
-                                Onay Bekliyor
-                              </span>
-                            )}
-                            {order.status === "iptal_edilen" && (
-                              <span className="inline-flex items-center justify-center h-[31px] px-3.5 rounded-[5px] border border-rose-500 bg-white text-rose-600 text-[12.5px] font-semibold leading-none whitespace-nowrap">
-                                İptal Edildi
-                              </span>
-                            )}
-                            {order.status === "odeme_hatasi" && (
-                              <span className="inline-flex items-center justify-center h-[31px] px-3.5 rounded-[5px] border border-red-600 bg-white text-red-600 text-[12.5px] font-semibold leading-none whitespace-nowrap">
-                                Ödeme Hatası
-                              </span>
-                            )}
+                            <div className="flex flex-col items-start gap-1">
+                              {order.status === "teslim_edilen" && (
+                                <span className="inline-flex items-center justify-center h-[31px] px-3.5 rounded-[5px] border border-[#10b981] bg-emerald-50/40 text-[#059669] text-[12.5px] font-semibold leading-none whitespace-nowrap">
+                                  Teslim Edildi
+                                </span>
+                              )}
+                              {order.status === "kargolanan" && (
+                                <span
+                                  className={`inline-flex items-center justify-center h-[31px] px-3.5 rounded-[5px] border text-[12.5px] font-semibold leading-none whitespace-nowrap ${
+                                    order.metadata?.nova_cargo_phase === "dagitimda"
+                                      ? "border-sky-500 bg-sky-50 text-sky-700"
+                                      : "border-[#f59e0b] bg-white text-[#d97706]"
+                                  }`}
+                                >
+                                  {order.metadata?.nova_cargo_phase === "dagitimda"
+                                    ? "Dağıtımda"
+                                    : "Kargolandı"}
+                                </span>
+                              )}
+                              {order.status === "sorunlu" && (
+                                <span className="inline-flex items-center justify-center h-[31px] px-3.5 rounded-[5px] border border-orange-500 bg-orange-50 text-orange-700 text-[12.5px] font-semibold leading-none whitespace-nowrap">
+                                  Sorunlu Kargo
+                                </span>
+                              )}
+                              {order.status === "iade_edilen" && (
+                                <span className="inline-flex items-center justify-center h-[31px] px-3.5 rounded-[5px] border border-rose-500 bg-rose-50 text-rose-700 text-[12.5px] font-semibold leading-none whitespace-nowrap">
+                                  İade
+                                </span>
+                              )}
+                              {order.status === "hazirlanan" && (
+                                <span className="inline-flex items-center justify-center h-[31px] px-3.5 rounded-[5px] border border-[#9333ea] bg-white text-[#9333ea] text-[12.5px] font-semibold leading-none whitespace-nowrap">
+                                  Hazırlanıyor
+                                </span>
+                              )}
+                              {order.status === "onay_bekleyen" && (
+                                <span className="inline-flex items-center justify-center h-[31px] px-3.5 rounded-[5px] border border-slate-400 bg-white text-slate-600 text-[12.5px] font-semibold leading-none whitespace-nowrap">
+                                  Onay Bekliyor
+                                </span>
+                              )}
+                              {order.status === "iptal_edilen" && (
+                                <span className="inline-flex items-center justify-center h-[31px] px-3.5 rounded-[5px] border border-rose-500 bg-white text-rose-600 text-[12.5px] font-semibold leading-none whitespace-nowrap">
+                                  İptal Edildi
+                                </span>
+                              )}
+                              {order.status === "odeme_hatasi" && (
+                                <span className="inline-flex items-center justify-center h-[31px] px-3.5 rounded-[5px] border border-red-600 bg-white text-red-600 text-[12.5px] font-semibold leading-none whitespace-nowrap">
+                                  Ödeme Hatası
+                                </span>
+                              )}
+                              {order.metadata?.nova_status_label && (
+                                <span className="text-[10.5px] font-medium text-slate-500 leading-tight max-w-[155px] truncate" title={String(order.metadata.nova_status_label)}>
+                                  {order.metadata.nova_status_label}
+                                </span>
+                              )}
+                            </div>
                           </td>
                           <td className="py-3.5 px-4 font-medium text-slate-800 text-[12.5px] w-48">
                             {order.carrier_name || "Yurtiçi Kargo"}
@@ -4266,8 +4436,21 @@ const SiparisYonetimiPage = () => {
                           </span>
                         )}
                         {activeOrderDetails.status === "kargolanan" && (
-                          <span className="inline-block px-3 py-1 rounded border border-amber-500 text-[12px] font-medium text-amber-600 bg-white">
-                            Kargolandı
+                          <span
+                            className={`inline-block px-3 py-1 rounded border text-[12px] font-medium ${
+                              activeOrderDetails.metadata?.nova_cargo_phase === "dagitimda"
+                                ? "border-sky-500 text-sky-700 bg-sky-50"
+                                : "border-amber-500 text-amber-600 bg-white"
+                            }`}
+                          >
+                            {activeOrderDetails.metadata?.nova_cargo_phase === "dagitimda"
+                              ? "Dağıtımda"
+                              : "Kargolandı"}
+                          </span>
+                        )}
+                        {activeOrderDetails.status === "sorunlu" && (
+                          <span className="inline-block px-3 py-1 rounded border border-orange-500 text-[12px] font-semibold text-orange-700 bg-orange-50">
+                            Sorunlu Kargo
                           </span>
                         )}
                         {activeOrderDetails.status === "hazirlanan" && (
@@ -4349,10 +4532,38 @@ const SiparisYonetimiPage = () => {
                         activeOrderDetails.display_id
                     }
 
+                    const novaStatusLabel = activeOrderDetails.metadata?.nova_status_label
+                    const novaSube = activeOrderDetails.metadata?.nova_sube
+                    const novaTrackingUrl =
+                      activeOrderDetails.metadata?.nova_tracking_url ||
+                      (activeOrderDetails.metadata?.nova_barcode
+                        ? `https://webpostman.novakargo.com/tracking?har_kod=${encodeURIComponent(
+                            String(activeOrderDetails.metadata.nova_barcode)
+                          )}`
+                        : null)
+                    const movements =
+                      liveCargoMovements[activeOrderDetails.id] ||
+                      (Array.isArray(activeOrderDetails.metadata?.nova_movements)
+                        ? activeOrderDetails.metadata.nova_movements
+                        : [])
+
                     return (
                       <div className="p-4 text-[12px] space-y-2 text-slate-600">
-                        <div className="font-bold text-slate-800 text-[12.5px] mb-1">
-                          Kargo Bilgileri
+                        <div className="flex items-center justify-between mb-1">
+                          <span className="font-bold text-slate-800 text-[12.5px]">
+                            Kargo Bilgileri
+                          </span>
+                          {activeOrderDetails.metadata?.nova_barcode && (
+                            <button
+                              type="button"
+                              disabled={syncingOrderTrackId === activeOrderDetails.id}
+                              onClick={() => handleSyncSingleOrderCargo(activeOrderDetails.id)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-700 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                            >
+                              <ArrowPath className={`w-3 h-3 ${syncingOrderTrackId === activeOrderDetails.id ? "animate-spin" : ""}`} />
+                              <span>{syncingOrderTrackId === activeOrderDetails.id ? "Sorgulanıyor..." : "Hareket Sorgula"}</span>
+                            </button>
+                          )}
                         </div>
                         <div className="flex justify-between items-center">
                           <span>Firma</span>
@@ -4366,6 +4577,47 @@ const SiparisYonetimiPage = () => {
                             {dBarcode}
                           </span>
                         </div>
+                        {novaStatusLabel && (
+                          <div className="flex justify-between items-center gap-2">
+                            <span>Kargo Durumu</span>
+                            <span className="text-slate-900 font-bold text-right">
+                              {novaStatusLabel}
+                            </span>
+                          </div>
+                        )}
+                        {novaSube && (
+                          <div className="flex justify-between items-center gap-2">
+                            <span>Varış Şubesi</span>
+                            <span className="text-slate-800 font-medium text-right">
+                              {novaSube}
+                            </span>
+                          </div>
+                        )}
+                        {novaTrackingUrl && (
+                          <div className="pt-1">
+                            <a
+                              href={novaTrackingUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-sky-600 hover:underline"
+                            >
+                              Nova Kargo Takip Ekranı ↗
+                            </a>
+                          </div>
+                        )}
+                        {movements.length > 0 && (
+                          <div className="mt-2 pt-2 border-t border-slate-100 space-y-1.5 max-h-40 overflow-y-auto">
+                            <div className="text-[11px] font-bold text-slate-700">Kargo Hareketleri</div>
+                            {movements.map((mv: any, idx: number) => (
+                              <div key={idx} className="text-[11px] bg-slate-50 rounded px-2 py-1 border border-slate-100">
+                                <div className="font-semibold text-slate-800">{mv.yapilan_islem || mv.sonuc || "-"}</div>
+                                <div className="text-slate-500 text-[10px]">
+                                  {[mv.tarih, mv.saat, mv.kullanici_adi].filter(Boolean).join(" · ")}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     )
                   })()}
@@ -4662,17 +4914,27 @@ const SiparisYonetimiPage = () => {
       {/* Inner Modal for Status Change */}
       {showStatusModal && (
         <div style={{ zIndex: 100010 }} className="fixed inset-0 flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-zinc-900/40 backdrop-blur-sm" onClick={() => setShowStatusModal(false)} />
-          <div className="bg-white rounded-xl shadow-2xl w-full max-w-[420px] flex flex-col relative animate-in fade-in zoom-in-95 duration-200 overflow-hidden">
-            {/* Header */}
-            <div className="bg-[#0d6efd] text-white px-5 py-4 flex flex-col relative">
-              <span className="text-[12px] font-semibold text-blue-100 mb-0.5">Sipariş İşlemleri</span>
-              <span className="text-[16px] font-bold tracking-tight">Sipariş Durumunu Değiştir</span>
-              <button 
+          <div className="absolute inset-0 bg-slate-900/55 backdrop-blur-[1.5px]" onClick={() => setShowStatusModal(false)} />
+          <div className="bg-white rounded-lg border border-[#cfd6e0] shadow-2xl ring-1 ring-slate-900/10 w-full max-w-[440px] flex flex-col relative animate-in fade-in zoom-in-95 duration-200 overflow-hidden">
+            {/* Header - Gümüş-Gri Çizgili Blok */}
+            <div
+              style={{
+                backgroundColor: "#e9ecf1",
+                backgroundImage:
+                  "repeating-linear-gradient(-45deg, rgba(255,255,255,0.35) 0px, rgba(255,255,255,0.35) 14px, transparent 14px, transparent 28px)",
+              }}
+              className="px-6 py-3.5 border-b border-[#cfd6e0] flex items-center justify-between select-none"
+            >
+              <div className="flex flex-col gap-0.5">
+                <span className="text-[12px] font-semibold text-slate-600 tracking-tight">Sipariş İşlemleri</span>
+                <span className="text-[16px] font-extrabold text-slate-900 tracking-tight">Sipariş Durumunu Değiştir</span>
+              </div>
+              <button
+                type="button"
                 onClick={() => setShowStatusModal(false)}
-                className="absolute right-4 top-1/2 -translate-y-1/2 text-white hover:text-zinc-200 opacity-90 transition-opacity"
+                className="w-8 h-8 rounded-lg bg-white/85 hover:bg-white border border-slate-300 text-slate-700 hover:text-slate-900 font-bold flex items-center justify-center shadow-2xs transition cursor-pointer"
               >
-                <span className="text-xl font-bold">✕</span>
+                ✕
               </button>
             </div>
             
@@ -4688,7 +4950,9 @@ const SiparisYonetimiPage = () => {
                   <option value="onay_bekleyen">Yeni Sipariş</option>
                   <option value="hazirlanan">Hazırlanan Sipariş</option>
                   <option value="kargolanan">Kargolanan Sipariş</option>
+                  <option value="sorunlu">Sorunlu Kargo</option>
                   <option value="teslim_edilen">Teslim Edilen Sipariş</option>
+                  <option value="iade_edilen">İade Edilen Sipariş</option>
                   <option value="iptal_edilen">İptal Edilen Sipariş</option>
                 </select>
               </div>
@@ -4776,25 +5040,35 @@ const SiparisYonetimiPage = () => {
       {/* Inner Modal for Shipment (Siparişi Kargola) */}
       {showShipmentModal && (
         <div style={{ zIndex: 100010 }} className="fixed inset-0 flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-zinc-900/40 backdrop-blur-sm" onClick={() => setShowShipmentModal(false)} />
-          <div className="bg-white rounded-xl shadow-2xl w-full max-w-[420px] flex flex-col relative animate-in fade-in zoom-in-95 duration-200 overflow-hidden">
-            {/* Header */}
-            <div className="bg-[#0d6efd] text-white px-5 py-4 flex flex-col relative">
-              <span className="text-[12px] font-semibold text-blue-100 mb-0.5">Sipariş İşlemleri</span>
-              <span className="text-[16px] font-bold tracking-tight">Siparişleri Kargola</span>
-              <button 
+          <div className="absolute inset-0 bg-slate-900/55 backdrop-blur-[1.5px]" onClick={() => setShowShipmentModal(false)} />
+          <div className="bg-white rounded-lg border border-[#cfd6e0] shadow-2xl ring-1 ring-slate-900/10 w-full max-w-[460px] flex flex-col relative animate-in fade-in zoom-in-95 duration-200 overflow-hidden">
+            {/* Header - Gümüş-Gri Çizgili Blok */}
+            <div
+              style={{
+                backgroundColor: "#e9ecf1",
+                backgroundImage:
+                  "repeating-linear-gradient(-45deg, rgba(255,255,255,0.35) 0px, rgba(255,255,255,0.35) 14px, transparent 14px, transparent 28px)",
+              }}
+              className="px-6 py-3.5 border-b border-[#cfd6e0] flex items-center justify-between select-none"
+            >
+              <div className="flex flex-col gap-0.5">
+                <span className="text-[12px] font-semibold text-slate-600 tracking-tight">Sipariş İşlemleri</span>
+                <span className="text-[16px] font-extrabold text-slate-900 tracking-tight">Siparişleri Kargola</span>
+              </div>
+              <button
+                type="button"
                 onClick={() => setShowShipmentModal(false)}
-                className="absolute right-4 top-1/2 -translate-y-1/2 text-white hover:text-zinc-200 opacity-90 transition-opacity"
+                className="w-8 h-8 rounded-lg bg-white/85 hover:bg-white border border-slate-300 text-slate-700 hover:text-slate-900 font-bold flex items-center justify-center shadow-2xs transition cursor-pointer"
               >
-                <span className="text-xl font-bold">✕</span>
+                ✕
               </button>
             </div>
             
             {/* Body */}
             <div className="p-6 flex flex-col gap-5">
-              <div className="flex border-b border-zinc-200">
-                <button className="flex-1 py-2 text-[13px] font-bold text-blue-600 border-b-2 border-blue-600">API ile Kargola</button>
-                <button className="flex-1 py-2 text-[13px] font-bold text-zinc-400 hover:text-zinc-600" onClick={() => alert("Manuel kargolama modülü hazırlanıyor.")}>Manuel Kargola</button>
+              <div className="flex border-b border-slate-200">
+                <button type="button" className="flex-1 py-2.5 text-[13px] font-bold text-slate-900 border-b-2 border-slate-900">API ile Kargola</button>
+                <button type="button" className="flex-1 py-2.5 text-[13px] font-semibold text-slate-500 hover:text-slate-800" onClick={() => alert("Manuel kargolama modülü hazırlanıyor.")}>Manuel Kargola</button>
               </div>
 
               <div className="flex flex-col gap-2">
@@ -5012,13 +5286,21 @@ const SiparisYonetimiPage = () => {
           <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setShowProductSearchModal(false)} />
           <div className="bg-zinc-100 rounded-lg border border-zinc-200 shadow-2xl w-full max-w-[900px] h-[80vh] flex flex-col overflow-hidden relative z-10 animate-scale-up">
             
-            <div className="bg-[#0d6efd] text-white px-5 py-3 flex items-center justify-between select-none shrink-0">
-              <h2 className="text-sm font-bold tracking-tight">Ürünler</h2>
-              <button 
-                onClick={() => setShowProductSearchModal(false)} 
-                className="text-white hover:opacity-85 p-1 rounded-lg transition-colors"
+            <div
+              style={{
+                backgroundColor: "#e9ecf1",
+                backgroundImage:
+                  "repeating-linear-gradient(-45deg, rgba(255,255,255,0.35) 0px, rgba(255,255,255,0.35) 14px, transparent 14px, transparent 28px)",
+              }}
+              className="px-6 py-3.5 border-b border-[#cfd6e0] flex items-center justify-between select-none shrink-0"
+            >
+              <h2 className="text-[15px] font-extrabold text-slate-900 tracking-tight">Ürünler</h2>
+              <button
+                type="button"
+                onClick={() => setShowProductSearchModal(false)}
+                className="w-8 h-8 rounded-lg bg-white/85 hover:bg-white border border-slate-300 text-slate-700 hover:text-slate-900 font-bold flex items-center justify-center shadow-2xs transition cursor-pointer"
               >
-                <XMark className="w-5 h-5" />
+                ✕
               </button>
             </div>
 

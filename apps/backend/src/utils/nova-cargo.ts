@@ -24,6 +24,71 @@ export const NOVA_STATUS_LABELS: Record<string, string> = {
   "60": "Teslim Edilemedi - Teslimat Şubesinde",
 }
 
+export type NovaCargoPhase = "kargoda" | "dagitimda" | "teslim" | "sorunlu" | "iade"
+
+export function classifyNovaStatus(
+  statuNo?: string | number | null,
+  durum?: string | number | null,
+  sonuc?: string | null
+): {
+  delivery_status: "kargolanan" | "teslim_edilen" | "iade_edilen" | "sorunlu"
+  phase: NovaCargoPhase
+  label: string
+  statusCode: string
+} {
+  const code = String(statuNo ?? "").trim().padStart(2, "0")
+  const durumStr = String(durum ?? "").trim()
+  const sonucUpper = String(sonuc ?? "").toLocaleUpperCase("tr-TR")
+
+  // 10 => Teslim Edildi
+  if (code === "10" || durumStr === "1" || sonucUpper === "TESLİM" || sonucUpper === "TESLIM") {
+    return {
+      delivery_status: "teslim_edilen",
+      phase: "teslim",
+      label: NOVA_STATUS_LABELS[code] || "Teslim Edildi",
+      statusCode: code || "10",
+    }
+  }
+
+  // 20-24 => İade
+  if (["20", "21", "22", "23", "24"].includes(code) || durumStr === "2" || sonucUpper.includes("İADE") || sonucUpper.includes("IADE")) {
+    return {
+      delivery_status: "iade_edilen",
+      phase: "iade",
+      label: NOVA_STATUS_LABELS[code] || "İade Sürecinde",
+      statusCode: code || "20",
+    }
+  }
+
+  // 30, 50, 60 => Sorunlu / Teslim Edilemedi
+  if (["30", "50", "60"].includes(code) || ["3", "5", "6"].includes(durumStr) || sonucUpper.includes("EDİLEMEDİ") || sonucUpper.includes("EDILEMEDI")) {
+    return {
+      delivery_status: "sorunlu",
+      phase: "sorunlu",
+      label: NOVA_STATUS_LABELS[code] || "Sorunlu / Teslim Edilemedi",
+      statusCode: code || "50",
+    }
+  }
+
+  // 42 => Kurye Dağıtımda
+  if (code === "42") {
+    return {
+      delivery_status: "kargolanan",
+      phase: "dagitimda",
+      label: "Kurye Dağıtımda",
+      statusCode: "42",
+    }
+  }
+
+  // 00, 01, 40, 41 => Kargoda / Transfer / Şubede
+  return {
+    delivery_status: "kargolanan",
+    phase: "kargoda",
+    label: NOVA_STATUS_LABELS[code] || (sonuc ? String(sonuc) : "Kargoda"),
+    statusCode: code || "00",
+  }
+}
+
 export interface NovaConsignmentData {
   customer: string
   customer_code?: string
@@ -373,6 +438,199 @@ export async function deleteNovaConsignment(barcode: string) {
     }
   } catch (error: any) {
     return { success: false, error: error?.message || "Gönderi silme hatası" }
+  }
+}
+
+export async function trackNovaBulk(barcodes: string[]) {
+  try {
+    const cfg = resolveNovaCarrierConfig()
+    if (!cfg || !cfg.apiAuthorization || !cfg.apiFrom) {
+      return { success: false, error: "Nova Kargo API ayarları eksik.", data: [] as any[] }
+    }
+
+    const cleanBarcodes = barcodes.map((b) => String(b || "").trim()).filter(Boolean)
+    if (cleanBarcodes.length === 0) {
+      return { success: true, data: [] as any[] }
+    }
+
+    const formData = new URLSearchParams()
+    formData.append("gonderino", cleanBarcodes.join(","))
+    formData.append("durums", "-1")
+
+    const response = await fetch(`${BASE_URL}/tracking`, {
+      method: "POST",
+      headers: buildNovaHeaders(cfg, true),
+      body: formData.toString(),
+      signal: AbortSignal.timeout(20000),
+    })
+
+    const rawText = await response.text()
+    let result: any = null
+    try {
+      result = JSON.parse(rawText)
+    } catch {
+      return {
+        success: false,
+        error: `Nova Kargo tracking geçersiz yanıt (HTTP ${response.status})`,
+        data: [] as any[],
+      }
+    }
+
+    if (result && result.error === false && Array.isArray(result.data)) {
+      return { success: true, data: result.data as any[] }
+    }
+
+    // Fallback: try `barkod` parameter if `gonderino` returned empty
+    const formDataAlt = new URLSearchParams()
+    formDataAlt.append("barkod", cleanBarcodes.join(","))
+    formDataAlt.append("durums", "-1")
+
+    const resAlt = await fetch(`${BASE_URL}/tracking`, {
+      method: "POST",
+      headers: buildNovaHeaders(cfg, true),
+      body: formDataAlt.toString(),
+      signal: AbortSignal.timeout(20000),
+    })
+    const altResult: any = await resAlt.json().catch(() => null)
+    if (altResult && altResult.error === false && Array.isArray(altResult.data)) {
+      return { success: true, data: altResult.data as any[] }
+    }
+
+    return {
+      success: false,
+      error: extractErrorMessage(result, response.status),
+      data: [] as any[],
+    }
+  } catch (error: any) {
+    return {
+      success: false,
+      error: error?.message || "Toplu kargo hareket sorgulama hatası",
+      data: [] as any[],
+    }
+  }
+}
+
+export async function syncNovaOrdersStatus(container: any) {
+  const { Modules } = await import("@medusajs/framework/utils")
+  const query = container.resolve("query")
+  const orderModuleService = container.resolve(Modules.ORDER)
+
+  const { data: allOrders } = await query.graph({
+    entity: "order",
+    fields: ["id", "display_id", "metadata"],
+  })
+
+  // Filter orders that have a Nova barcode and are not finally canceled
+  const novaOrders = (allOrders || []).filter((o: any) => {
+    const m = o?.metadata || {}
+    const barcode = String(m.nova_barcode || "").trim()
+    if (!barcode) return false
+    if (m.delivery_status === "iptal_edilen") return false
+    // Skip orders already delivered > 7 days ago to keep sync fast
+    if (m.delivery_status === "teslim_edilen" && m.nova_status_code === "10") {
+      return false
+    }
+    return true
+  })
+
+  if (novaOrders.length === 0) {
+    return {
+      success: true,
+      checked: 0,
+      updated: 0,
+      summary: { teslim: 0, iade: 0, sorunlu: 0, dagitimda: 0, kargoda: 0 },
+    }
+  }
+
+  // Map barcode -> order
+  const barcodeToOrder = new Map<string, any>()
+  for (const order of novaOrders) {
+    const bc = String(order.metadata.nova_barcode).trim()
+    barcodeToOrder.set(bc, order)
+  }
+
+  const allBarcodes = Array.from(barcodeToOrder.keys())
+  const trackedItemsByBarcode = new Map<string, any>()
+
+  // Query Nova bulk tracking in chunks of 50
+  for (let i = 0; i < allBarcodes.length; i += 50) {
+    const chunk = allBarcodes.slice(i, i + 50)
+    const bulkRes = await trackNovaBulk(chunk)
+    if (bulkRes.success && bulkRes.data.length > 0) {
+      for (const item of bulkRes.data) {
+        const keys = [item.gonderino, item.musteribarkod, item.cikisno]
+          .map((k) => String(k || "").trim())
+          .filter(Boolean)
+        for (const k of keys) {
+          if (barcodeToOrder.has(k)) {
+            trackedItemsByBarcode.set(k, item)
+          }
+        }
+      }
+    }
+  }
+
+  let updated = 0
+  const summary = { teslim: 0, iade: 0, sorunlu: 0, dagitimda: 0, kargoda: 0 }
+  const nowIso = new Date().toISOString()
+
+  for (const [barcode, order] of barcodeToOrder.entries()) {
+    const m = order.metadata || {}
+    let item = trackedItemsByBarcode.get(barcode)
+
+    // If bulk didn't return it (e.g. newly accepted), try single movements endpoint for up to 15 orders
+    if (!item && novaOrders.length <= 15) {
+      const mov = await getNovaMovements(barcode)
+      if (mov.success && mov.data) {
+        item = {
+          statu_no: mov.data.statu_no,
+          durum: mov.data.durum,
+          sonuc: mov.data.sonuc_durum || mov.data.sonuc_aciklama,
+          sube: mov.data.varis_subesi,
+          degisimTarih: mov.data.sonuc_tarihi || mov.data.kabul_tarihi,
+          url: mov.data.url,
+          hareketler: mov.data.hareketler,
+        }
+      }
+    }
+
+    if (!item) continue
+
+    const classified = classifyNovaStatus(item.statu_no, item.durum, item.sonuc)
+    summary[classified.phase] += 1
+
+    const changed =
+      m.delivery_status !== classified.delivery_status ||
+      m.nova_status_code !== classified.statusCode ||
+      m.nova_cargo_phase !== classified.phase ||
+      m.nova_status_label !== classified.label
+
+    if (changed || !m.nova_last_sync) {
+      const nextMeta: Record<string, any> = {
+        ...m,
+        delivery_status: classified.delivery_status,
+        nova_status_code: classified.statusCode,
+        nova_status_label: classified.label,
+        nova_cargo_phase: classified.phase,
+        nova_sonuc: item.sonuc || m.nova_sonuc || "",
+        nova_sube: item.sube || m.nova_sube || "",
+        nova_last_movement_at: item.degisimTarih || m.nova_last_movement_at || "",
+        nova_tracking_url: item.url || m.nova_tracking_url || getNovaTrackingUrl(barcode),
+        nova_last_sync: nowIso,
+      }
+      if (Array.isArray(item.hareketler)) {
+        nextMeta.nova_movements = item.hareketler
+      }
+      await orderModuleService.updateOrders(order.id, { metadata: nextMeta })
+      if (changed) updated += 1
+    }
+  }
+
+  return {
+    success: true,
+    checked: novaOrders.length,
+    updated,
+    summary,
   }
 }
 
