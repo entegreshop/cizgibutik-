@@ -304,3 +304,14 @@ export async function queryStoreAnalytics(start: Date, end: Date) {
     },
   }
 }
+
+export async function resetStoreAnalytics(): Promise<number> {
+  await ensureAnalyticsTable()
+  try {
+    const res = await pool.query(`DELETE FROM store_analytics_sessions`)
+    return res.rowCount || 0
+  } catch (err) {
+    console.error("[Analytics] resetStoreAnalytics error:", err)
+    return 0
+  }
+}

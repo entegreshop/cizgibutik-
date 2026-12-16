@@ -4,6 +4,7 @@ import { getGaRealtimeStats } from "../pixel-settings/route"
 import {
   classifyTrafficSource,
   queryStoreAnalytics,
+  resetStoreAnalytics,
   TRAFFIC_CHANNELS,
   TrafficSourceKey,
 } from "../../../utils/analytics-tracker"
@@ -91,9 +92,10 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
     let dbIptalEdilenCount = 0
 
     let ordersRes: any
+    let validOrdersRows: any[] = []
     try {
       ordersRes = await pool.query(`
-        SELECT o.id, o.status, o.metadata, o.created_at, 
+        SELECT o.id, o.display_id, o.status, o.metadata, o.created_at, 
                os.totals->>'current_order_total' as total,
                f.packed_at, f.shipped_at, f.delivered_at
         FROM "order" o
@@ -111,11 +113,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
       `, [start.toISOString(), end.toISOString()])
 
       if (ordersRes && ordersRes.rows) {
-        realOrderCount = ordersRes.rows.length
         ordersRes.rows.forEach((row: any) => {
-          const totalCents = parseInt(row.total || "0", 10)
-          realTotalRevenue += totalCents / 100
-
           let orderStatus = "onay_bekleyen"
           if (row.metadata?.delivery_status) {
             orderStatus = row.metadata.delivery_status
@@ -144,7 +142,15 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
           } else if (orderStatus === "iptal_edilen") {
             dbIptalEdilenCount++
           }
-        });
+
+          // Exclude canceled orders from active revenue & sales averages
+          if (orderStatus !== "iptal_edilen" && row.status !== "canceled") {
+            validOrdersRows.push(row)
+            realOrderCount++
+            const totalCents = parseInt(row.total || "0", 10)
+            realTotalRevenue += totalCents / 100
+          }
+        })
       }
     } catch (dbErr) {
       console.error("Dashboard stats query error (orders):", dbErr)
@@ -161,7 +167,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
         JOIN order_line_item oli ON oli.id = oi.item_id
         JOIN "order" o ON o.id = oi.order_id
         WHERE o.deleted_at IS NULL AND oi.deleted_at IS NULL AND oli.deleted_at IS NULL
-          AND o.status != 'draft'
+          AND o.status != 'draft' AND o.status != 'canceled'
           AND o.created_at >= $1 AND o.created_at <= $2
       `, [start.toISOString(), end.toISOString()])
       
@@ -219,7 +225,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
         LEFT JOIN "product_variant" pv ON pv.id = oli.variant_id
         LEFT JOIN "product" p ON p.id = pv.product_id
         WHERE o.deleted_at IS NULL AND oi.deleted_at IS NULL AND oli.deleted_at IS NULL
-          AND o.status != 'draft'
+          AND o.status != 'draft' AND o.status != 'canceled'
           AND o.created_at >= $1 AND o.created_at <= $2
         GROUP BY oli.product_title, oli.variant_title, oli.thumbnail, p.thumbnail, oli.variant_sku, pv.metadata
         ORDER BY quantity DESC
@@ -296,13 +302,13 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
       }
     }
 
-    if (ordersRes && ordersRes.rows) {
+    if (validOrdersRows.length > 0) {
       if (period === "Bugün" || period === "Dün") {
         chartLabels = ["00:00", "04:00", "08:00", "12:00", "16:00", "20:00"]
         chartOrders = [0, 0, 0, 0, 0, 0]
         chartRevenue = [0, 0, 0, 0, 0, 0]
         
-        ordersRes.rows.forEach((row: any) => {
+        validOrdersRows.forEach((row: any) => {
           const { hour } = getOrderTimeInfo(new Date(row.created_at))
           const idx = Math.floor(hour / 4)
           if (idx >= 0 && idx < 6) {
@@ -315,7 +321,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
         chartOrders = [0, 0, 0, 0, 0, 0, 0]
         chartRevenue = [0, 0, 0, 0, 0, 0, 0]
         
-        ordersRes.rows.forEach((row: any) => {
+        validOrdersRows.forEach((row: any) => {
           const { day } = getOrderTimeInfo(new Date(row.created_at))
           const idx = day === 0 ? 6 : day - 1
           if (idx >= 0 && idx < 7) {
@@ -328,7 +334,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
         chartOrders = [0, 0, 0, 0]
         chartRevenue = [0, 0, 0, 0]
         
-        ordersRes.rows.forEach((row: any) => {
+        validOrdersRows.forEach((row: any) => {
           const { date } = getOrderTimeInfo(new Date(row.created_at))
           let idx = 3
           if (date <= 7) idx = 0
@@ -343,7 +349,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
         chartOrders = Array(12).fill(0)
         chartRevenue = Array(12).fill(0)
         
-        ordersRes.rows.forEach((row: any) => {
+        validOrdersRows.forEach((row: any) => {
           const { month } = getOrderTimeInfo(new Date(row.created_at))
           const idx = month - 1
           if (idx >= 0 && idx < 12) {
@@ -361,7 +367,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
         chartOrders = [0, 0, 0, 0, 0]
         chartRevenue = [0, 0, 0, 0, 0]
         
-        ordersRes.rows.forEach((row: any) => {
+        validOrdersRows.forEach((row: any) => {
           const { year } = getOrderTimeInfo(new Date(row.created_at))
           const idx = chartLabels.indexOf(year.toString())
           if (idx !== -1) {
@@ -455,14 +461,148 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
       console.error("Dashboard stats query error (month):", dbErr)
     }
 
-    const dailyAvgRevenue = parseFloat((monthRevenue / daysElapsedInMonth).toFixed(2))
-    const dailyAvgOrders = parseFloat((monthOrders / daysElapsedInMonth).toFixed(1))
-    const projectedMonthRevenue = parseFloat((dailyAvgRevenue * totalDaysInMonth).toFixed(2))
-    const projectedMonthOrders = Math.round(dailyAvgOrders * totalDaysInMonth)
+    // Compute real period-aware daily/weekly/projected averages from real DB orders
+    let avgBaseRevenue = monthRevenue
+    let avgBaseOrders = monthOrders
+    let avgDivisorDays = daysElapsedInMonth
+    let projectionMultiplierDays = totalDaysInMonth
+
+    if (period === "Dün") {
+      avgBaseRevenue = totalRevenue
+      avgBaseOrders = totalOrders
+      avgDivisorDays = 1
+    } else if (period === "Geçen Hafta") {
+      avgBaseRevenue = totalRevenue
+      avgBaseOrders = totalOrders
+      avgDivisorDays = 7
+    } else if (period === "Geçen Ay") {
+      const prevMonthDays = new Date(nowTr.getUTCFullYear(), nowTr.getUTCMonth(), 0).getDate()
+      avgBaseRevenue = totalRevenue
+      avgBaseOrders = totalOrders
+      avgDivisorDays = Math.max(1, prevMonthDays)
+      projectionMultiplierDays = prevMonthDays
+    } else if (period === "Bu Yıl") {
+      const startOfYear = new Date(Date.UTC(nowTr.getUTCFullYear(), 0, 1))
+      const daysInYearElapsed = Math.max(1, Math.ceil((nowTr.getTime() - startOfYear.getTime()) / (1000 * 60 * 60 * 24)))
+      avgBaseRevenue = totalRevenue
+      avgBaseOrders = totalOrders
+      avgDivisorDays = daysInYearElapsed
+      projectionMultiplierDays = 30
+    } else if (period === "Tüm Zamanlar") {
+      avgBaseRevenue = totalRevenue
+      avgBaseOrders = totalOrders
+      avgDivisorDays = Math.max(1, daysActive)
+      projectionMultiplierDays = 30
+    }
+
+    const dailyAvgRevenue = parseFloat((avgBaseRevenue / Math.max(1, avgDivisorDays)).toFixed(2))
+    const dailyAvgOrders = parseFloat((avgBaseOrders / Math.max(1, avgDivisorDays)).toFixed(1))
     const weeklyAvgRevenue = parseFloat((dailyAvgRevenue * 7).toFixed(2))
     const weeklyAvgOrders = parseFloat((dailyAvgOrders * 7).toFixed(1))
+    const projectedMonthRevenue = parseFloat((dailyAvgRevenue * projectionMultiplierDays).toFixed(2))
+    const projectedMonthOrders = Math.round(dailyAvgOrders * projectionMultiplierDays)
     const monthlyAvgRevenue = projectedMonthRevenue
     const monthlyAvgOrders = projectedMonthOrders
+
+    // Real Payment Methods breakdown from DB orders in this period
+    const paymentDefs: Array<{ key: string; name: string; color: string }> = [
+      { key: "cod_cash", name: "Kapıda Nakit Ödeme", color: "#1570ef" },
+      { key: "cod_card", name: "Kapıda Kredi Kartı ile Ödeme", color: "#6950e8" },
+      { key: "bank_transfer", name: "Havale / EFT", color: "#00ba7c" },
+      { key: "paytr", name: "PayTR / Online Kart", color: "#f5a623" },
+      { key: "other", name: "Diğer Ödeme", color: "#94a3b8" },
+    ]
+    const paymentCounts: Record<string, number> = {
+      cod_cash: 0,
+      cod_card: 0,
+      bank_transfer: 0,
+      paytr: 0,
+      other: 0,
+    }
+    for (const row of validOrdersRows) {
+      const m = row.metadata || {}
+      const rawPay = String(
+        m.payment_option ||
+          m.secilen_odeme_yontemi ||
+          m.payment_method ||
+          m.odeme_yontemi ||
+          ""
+      ).toLowerCase()
+      if (rawPay.includes("havale") || rawPay.includes("eft") || rawPay.includes("bank")) {
+        paymentCounts.bank_transfer++
+      } else if (rawPay.includes("paytr") || rawPay.includes("online") || rawPay.includes("iyzico") || rawPay.includes("sanal")) {
+        paymentCounts.paytr++
+      } else if (rawPay.includes("kart") || rawPay.includes("card") || rawPay.includes("pos")) {
+        paymentCounts.cod_card++
+      } else if (rawPay.includes("nakit") || rawPay.includes("cash") || rawPay.includes("kapida") || rawPay.includes("kapıda") || rawPay === "") {
+        paymentCounts.cod_cash++
+      } else {
+        paymentCounts.other++
+      }
+    }
+    const paymentTotal = validOrdersRows.length
+    const paymentMethods = paymentDefs
+      .map((def) => {
+        const count = paymentCounts[def.key] || 0
+        const percentage = paymentTotal > 0 ? parseFloat(((count / paymentTotal) * 100).toFixed(1)) : 0
+        return { key: def.key, name: def.name, color: def.color, count, percentage }
+      })
+      .filter((item) => item.count > 0 || item.key !== "other")
+
+    // Real Cargo Companies breakdown from DB orders in this period
+    const cargoDefs: Array<{ key: string; name: string; color: string }> = [
+      { key: "nova", name: "KargoNOVA", color: "#1570ef" },
+      { key: "kargoist", name: "Kargoist", color: "#00ba7c" },
+      { key: "yurtici", name: "Yurtiçi Kargo", color: "#6950e8" },
+      { key: "aras", name: "Aras Kargo", color: "#f5a623" },
+      { key: "ptt", name: "PTT Kargo", color: "#f43f5e" },
+      { key: "unassigned", name: "Standart / Atanmamış", color: "#94a3b8" },
+    ]
+    const cargoCounts: Record<string, number> = {
+      nova: 0,
+      kargoist: 0,
+      yurtici: 0,
+      aras: 0,
+      ptt: 0,
+      unassigned: 0,
+    }
+    for (const row of validOrdersRows) {
+      const m = row.metadata || {}
+      const rawCargo = [
+        m.selected_carrier,
+        m.carrier_name,
+        m.cargo_company,
+        m.kargo_firmasi,
+        m.shipping_provider,
+        m.nova_barcode ? "novakargo" : "",
+        m.interline_barcode ? "novakargo" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+
+      if (rawCargo.includes("nova") || rawCargo.includes("interline")) {
+        cargoCounts.nova++
+      } else if (rawCargo.includes("kargoist")) {
+        cargoCounts.kargoist++
+      } else if (rawCargo.includes("yurtici") || rawCargo.includes("yurtiçi")) {
+        cargoCounts.yurtici++
+      } else if (rawCargo.includes("aras")) {
+        cargoCounts.aras++
+      } else if (rawCargo.includes("ptt")) {
+        cargoCounts.ptt++
+      } else {
+        cargoCounts.unassigned++
+      }
+    }
+    const cargoTotal = validOrdersRows.length
+    const cargoCompanies = cargoDefs
+      .map((def) => {
+        const count = cargoCounts[def.key] || 0
+        const percentage = cargoTotal > 0 ? parseFloat(((count / cargoTotal) * 100).toFixed(1)) : 0
+        return { key: def.key, name: def.name, color: def.color, count, percentage }
+      })
+      .filter((item) => item.count > 0 || item.key === "nova" || item.key === "yurtici" || item.key === "aras")
 
     // Calculate cart summary dynamically
     const averageCart = realOrderCount > 0 ? parseFloat((realTotalRevenue / realOrderCount).toFixed(2)) : 0
@@ -526,8 +666,8 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
       tiktok: 0,
       direct: 0,
     }
-    if (ordersRes && Array.isArray(ordersRes.rows)) {
-      for (const row of ordersRes.rows) {
+    if (validOrdersRows.length > 0) {
+      for (const row of validOrdersRows) {
         const m = row.metadata || {}
         const srcKey = classifyTrafficSource({
           traffic_source: m.traffic_source,
@@ -626,6 +766,8 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
         bestSellers,
         criticalStocks,
         trafficSources,
+        paymentMethods,
+        cargoCompanies,
         chartData: {
           labels: chartLabels,
           orders: chartOrders,
@@ -636,5 +778,54 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   } catch (err: any) {
     console.error("Dashboard stats endpoint error:", err)
     res.status(500).json({ success: false, error: err.message })
+  }
+}
+
+export async function POST(req: MedusaRequest, res: MedusaResponse) {
+  try {
+    const body = (req.body || {}) as {
+      action?: string
+      keep_display_id?: number
+    }
+
+    if (body.action === "reset_test_data") {
+      const keepDisplayId =
+        typeof body.keep_display_id === "number" && Number.isFinite(body.keep_display_id)
+          ? Math.floor(body.keep_display_id)
+          : 9
+
+      const delOrdersRes = await pool.query(
+        `
+        UPDATE "order"
+        SET deleted_at = NOW(), updated_at = NOW()
+        WHERE deleted_at IS NULL
+          AND display_id != $1
+        `,
+        [keepDisplayId]
+      )
+
+      const delCartsRes = await pool.query(
+        `
+        UPDATE "cart"
+        SET deleted_at = NOW(), updated_at = NOW()
+        WHERE deleted_at IS NULL
+        `
+      )
+
+      const deletedSessions = await resetStoreAnalytics()
+
+      return res.json({
+        success: true,
+        keptDisplayId: keepDisplayId,
+        deletedOrders: delOrdersRes.rowCount || 0,
+        deletedCarts: delCartsRes.rowCount || 0,
+        deletedAnalyticsSessions: deletedSessions,
+      })
+    }
+
+    return res.status(400).json({ success: false, error: "Geçersiz işlem." })
+  } catch (err: any) {
+    console.error("Dashboard stats POST error:", err)
+    return res.status(500).json({ success: false, error: err.message })
   }
 }

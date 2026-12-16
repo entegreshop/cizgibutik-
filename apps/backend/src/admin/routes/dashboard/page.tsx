@@ -2004,13 +2004,13 @@ const EntegreShopDashboardPage = () => {
   const [openDropdown, setOpenDropdown] = useState<"notifications" | "account" | null>(null)
   const [showLicenseModal, setShowLicenseModal] = useState<boolean>(false)
 
-  // Live GA4 & Active Visitors State
-  const [activeUsers, setActiveUsers] = useState<number>(6)
-  const [desktopPct, setDesktopPct] = useState<number>(33)
-  const [mobilePct, setMobilePct] = useState<number>(67)
+  // Live GA4 & Active Visitors State (100% Real Data)
+  const [activeUsers, setActiveUsers] = useState<number>(0)
+  const [desktopPct, setDesktopPct] = useState<number>(0)
+  const [mobilePct, setMobilePct] = useState<number>(0)
   const [isPulsingBump, setIsPulsingBump] = useState<boolean>(false)
 
-  // Backend Stats Overrides
+  // Backend Stats Overrides (Zero Mock Initial State)
   const [backendOrdersCount, setBackendOrdersCount] = useState<number | null>(null)
   const [backendNewOrdersCount, setBackendNewOrdersCount] = useState<number | null>(null)
   const [backendPrepOrdersCount, setBackendPrepOrdersCount] = useState<number | null>(null)
@@ -2026,71 +2026,11 @@ const EntegreShopDashboardPage = () => {
       total: string
       thumbnail: string
     }>
-  >([
-    {
-      id: "1",
-      code: "11574",
-      title: "BMW G20 M3 Dönüşüm Tam Bodykit Seti",
-      qty: 10,
-      price: "2,850.00 TL",
-      cost: "0.00 TL",
-      total: "28,500.00 TL",
-      thumbnail: DEFAULT_THUMBS[0],
-    },
-    {
-      id: "2",
-      code: "11792",
-      title: "BMW F30 M Performance Arka Difüzör Parlak Siyah",
-      qty: 7,
-      price: "1,214.29 TL",
-      cost: "0.00 TL",
-      total: "8,500.00 TL",
-      thumbnail: DEFAULT_THUMBS[1],
-    },
-    {
-      id: "3",
-      code: "12564",
-      title: "Mercedes W205 C63 AMG Ön Tampon & Panamericana Panjur",
-      qty: 5,
-      price: "2,850.00 TL",
-      cost: "0.00 TL",
-      total: "14,250.00 TL",
-      thumbnail: DEFAULT_THUMBS[2],
-    },
-    {
-      id: "4",
-      code: "12572",
-      title: "VW Golf 7.5 R-Line Ön Tampon & Yan Marşpiyel Takımı",
-      qty: 5,
-      price: "3,100.00 TL",
-      cost: "0.00 TL",
-      total: "15,500.00 TL",
-      thumbnail: DEFAULT_THUMBS[3],
-    },
-    {
-      id: "5",
-      code: "11791",
-      title: "Audi A4 B9 RS4 Petek Ön Panjur Piano Black",
-      qty: 4,
-      price: "1,224.75 TL",
-      cost: "0.00 TL",
-      total: "4,899.00 TL",
-      thumbnail: DEFAULT_THUMBS[4],
-    },
-    {
-      id: "6",
-      code: "12034",
-      title: "Honda Civic FC5 Type-R Tam Bodykit Seti",
-      qty: 4,
-      price: "2,699.00 TL",
-      cost: "0.00 TL",
-      total: "10,796.00 TL",
-      thumbnail: DEFAULT_THUMBS[5],
-    },
-  ])
+  >([])
 
   const [liveApiStats, setLiveApiStats] = useState<any>(null)
   const [refreshingLive, setRefreshingLive] = useState<boolean>(false)
+  const [resettingData, setResettingData] = useState<boolean>(false)
 
   const formatTl = (val: number) =>
     new Intl.NumberFormat("tr-TR", {
@@ -2154,11 +2094,11 @@ const EntegreShopDashboardPage = () => {
       if (typeof st?.salesPerformance?.totalRevenue === "number") {
         setBackendRevenueFormatted(formatTl(st.salesPerformance.totalRevenue))
       }
-      if (Array.isArray(st?.bestSellers) && st.bestSellers.length > 0) {
+      if (Array.isArray(st?.bestSellers)) {
         setTopProductsList(
           st.bestSellers.slice(0, 6).map((item: any, idx: number) => ({
             id: item.sku || String(idx + 1),
-            code: item.sku || String(11570 + idx * 45),
+            code: item.sku || "-",
             title: item.title || "Ürün",
             qty: item.quantity || 1,
             price:
@@ -2182,9 +2122,11 @@ const EntegreShopDashboardPage = () => {
                 : DEFAULT_THUMBS[idx % DEFAULT_THUMBS.length],
           }))
         )
+      } else {
+        setTopProductsList([])
       }
     } catch {
-      // Keep preset display on network error
+      // Keep current display on transient network error
     } finally {
       setRefreshingLive(false)
     }
@@ -2196,28 +2138,41 @@ const EntegreShopDashboardPage = () => {
     return () => clearInterval(timer)
   }, [fetchLiveStats])
 
-  const handleSimulateNewVisitor = () => {
-    const nextCount = activeUsers >= 18 ? 6 : activeUsers + 1
-    const dPct = Math.floor(25 + Math.random() * 45)
-    setActiveUsers(nextCount)
-    setDesktopPct(dPct)
-    setMobilePct(100 - dPct)
-    triggerCounterBump()
+  const handleResetTestData = async () => {
+    if (resettingData) return
+    const ok = window.confirm(
+      "9 Nolu Sipariş HARİÇ tüm siparişler, eski sepetler, Trafik Kaynakları ve Dönüşüm Oranları sıfırlanacaktır. Onaylıyor musunuz?"
+    )
+    if (!ok) return
+    setResettingData(true)
+    try {
+      const res = await fetch("/admin/dashboard-stats", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "reset_test_data", keep_display_id: 9 }),
+      })
+      const data = await res.json()
+      if (data?.success) {
+        window.alert(
+          `Sıfırlama tamamlandı!\nKorunan Sipariş: #${data.keptDisplayId}\nTemizlenen Sipariş: ${data.deletedOrders}\nTemizlenen Sepet: ${data.deletedCarts}\nSıfırlanan Analitik Oturum: ${data.deletedAnalyticsSessions}`
+        )
+        await fetchLiveStats()
+      } else {
+        window.alert("Sıfırlama hatası: " + (data?.error || "Bilinmeyen hata"))
+      }
+    } catch (err: any) {
+      window.alert("Bağlantı hatası: " + (err?.message || "İşlem başarısız"))
+    } finally {
+      setResettingData(false)
+    }
   }
 
   const currentPreset = PERIOD_PRESETS[period]
-  const displayRevenue =
-    period === "bu_ay" && backendRevenueFormatted
-      ? backendRevenueFormatted
-      : currentPreset.rev
-  const displayOrders =
-    period === "bu_ay" && backendOrdersCount !== null
-      ? backendOrdersCount
-      : currentPreset.orders
-  const displayNewOrders =
-    backendNewOrdersCount !== null ? backendNewOrdersCount : currentPreset.newOrd
-  const displayPrepOrders =
-    backendPrepOrdersCount !== null ? backendPrepOrdersCount : currentPreset.prepOrd
+  const displayRevenue = backendRevenueFormatted || "0,00 TL"
+  const displayOrders = backendOrdersCount !== null ? backendOrdersCount : 0
+  const displayNewOrders = backendNewOrdersCount !== null ? backendNewOrdersCount : 0
+  const displayPrepOrders = backendPrepOrdersCount !== null ? backendPrepOrdersCount : 0
 
   const navItems = [
     { label: "ANA SAYFA", path: "/dashboard", icon: "home" },
@@ -2361,10 +2316,28 @@ const EntegreShopDashboardPage = () => {
                   backgroundColor: "#ffffff",
                   color: "#334155",
                   border: "none",
+                  borderRight: "1px solid #e2e8f0",
                   cursor: "pointer",
                 }}
               >
                 {refreshingLive ? "↻ Yenileniyor..." : "↻ Canlı Yenile"}
+              </button>
+              <button
+                type="button"
+                onClick={handleResetTestData}
+                disabled={resettingData}
+                title="9 Nolu sipariş hariç tüm siparişleri ve trafik/dönüşüm verilerini sıfırlar"
+                style={{
+                  padding: "6px 12px",
+                  fontSize: "11.5px",
+                  fontWeight: 600,
+                  backgroundColor: "#fff1f2",
+                  color: "#be123c",
+                  border: "none",
+                  cursor: resettingData ? "wait" : "pointer",
+                }}
+              >
+                {resettingData ? "Sıfırlanıyor..." : "Verileri Sıfırla (9 Hariç)"}
               </button>
             </div>
           </div>
@@ -2551,7 +2524,9 @@ const EntegreShopDashboardPage = () => {
                       <span style={{ width: "16px", textAlign: "right", color: "#059669" }}>
                         {displayNewOrders}
                       </span>
-                      <span style={{ width: "20px", textAlign: "right" }}>29</span>
+                      <span style={{ width: "20px", textAlign: "right" }}>
+                        {displayPrepOrders}
+                      </span>
                     </div>
                   </div>
 
@@ -2577,7 +2552,7 @@ const EntegreShopDashboardPage = () => {
                     </div>
                     <div style={{ display: "flex", alignItems: "center", gap: "24px", fontWeight: 600 }}>
                       <span style={{ width: "16px", textAlign: "right", color: "#94a3b8" }}>-</span>
-                      <span style={{ width: "20px", textAlign: "right", color: "#334155" }}>1</span>
+                      <span style={{ width: "20px", textAlign: "right", color: "#94a3b8" }}>0</span>
                     </div>
                   </div>
 
@@ -2682,11 +2657,13 @@ const EntegreShopDashboardPage = () => {
                 const sp = liveApiStats?.salesPerformance
                 const pRev = sp ? formatTl(sp.totalRevenue) : "0,00 TL"
                 const pOrd = sp ? sp.totalOrders : 0
-                const mRev = sp ? formatTl(sp.monthRevenue ?? sp.totalRevenue) : "0,00 TL"
-                const mOrd = sp ? (sp.monthOrders ?? sp.totalOrders) : 0
                 const dRev = sp ? formatTl(sp.dailyAvgRevenue) : "0,00 TL"
                 const dOrd = sp
                   ? new Intl.NumberFormat("tr-TR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(sp.dailyAvgOrders || 0)
+                  : "0,0"
+                const wRev = sp ? formatTl(sp.weeklyAvgRevenue) : "0,00 TL"
+                const wOrd = sp
+                  ? new Intl.NumberFormat("tr-TR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(sp.weeklyAvgOrders || 0)
                   : "0,0"
                 const projRev = sp ? formatTl(sp.projectedMonthRevenue ?? sp.monthlyAvgRevenue) : "0,00 TL"
                 const projOrd = sp ? Math.round(sp.projectedMonthOrders ?? sp.monthlyAvgOrders ?? 0) : 0
@@ -2695,6 +2672,8 @@ const EntegreShopDashboardPage = () => {
                     ? "Bugünkü"
                     : period === "dun"
                     ? "Dünkü"
+                    : period === "bu_ay"
+                    ? "Bu Ayki"
                     : currentPreset.label
 
                 return (
@@ -2739,37 +2718,6 @@ const EntegreShopDashboardPage = () => {
                       }}
                     >
                       <div style={{ fontSize: "13px", fontWeight: 700, color: "#1e293b" }}>
-                        {mRev}
-                      </div>
-                      <div style={{ fontSize: "10px", color: "#64748b", marginTop: "2px" }}>
-                        Bu Ayki Ciro
-                      </div>
-                    </div>
-                    <div
-                      style={{
-                        backgroundColor: "#f8fafc",
-                        border: "1px solid #f1f5f9",
-                        borderRadius: "6px",
-                        padding: "9px 12px",
-                      }}
-                    >
-                      <div style={{ fontSize: "13px", fontWeight: 700, color: "#1e293b" }}>
-                        {mOrd}
-                      </div>
-                      <div style={{ fontSize: "10px", color: "#64748b", marginTop: "2px" }}>
-                        Bu Ayki Sipariş
-                      </div>
-                    </div>
-
-                    <div
-                      style={{
-                        backgroundColor: "#f8fafc",
-                        border: "1px solid #f1f5f9",
-                        borderRadius: "6px",
-                        padding: "9px 12px",
-                      }}
-                    >
-                      <div style={{ fontSize: "13px", fontWeight: 700, color: "#1e293b" }}>
                         {dRev}
                       </div>
                       <div style={{ fontSize: "10px", color: "#64748b", marginTop: "2px" }}>
@@ -2786,6 +2734,37 @@ const EntegreShopDashboardPage = () => {
                     >
                       <div style={{ fontSize: "13px", fontWeight: 700, color: "#1e293b" }}>
                         {dOrd}
+                      </div>
+                      <div style={{ fontSize: "10px", color: "#64748b", marginTop: "2px" }}>
+                        Ortalama Sipariş
+                      </div>
+                    </div>
+
+                    <div
+                      style={{
+                        backgroundColor: "#f8fafc",
+                        border: "1px solid #f1f5f9",
+                        borderRadius: "6px",
+                        padding: "9px 12px",
+                      }}
+                    >
+                      <div style={{ fontSize: "13px", fontWeight: 700, color: "#1e293b" }}>
+                        {wRev}
+                      </div>
+                      <div style={{ fontSize: "10px", color: "#64748b", marginTop: "2px" }}>
+                        Haftalık Ortalama Ciro
+                      </div>
+                    </div>
+                    <div
+                      style={{
+                        backgroundColor: "#f8fafc",
+                        border: "1px solid #f1f5f9",
+                        borderRadius: "6px",
+                        padding: "9px 12px",
+                      }}
+                    >
+                      <div style={{ fontSize: "13px", fontWeight: 700, color: "#1e293b" }}>
+                        {wOrd}
                       </div>
                       <div style={{ fontSize: "10px", color: "#64748b", marginTop: "2px" }}>
                         Ortalama Sipariş
@@ -2879,11 +2858,13 @@ const EntegreShopDashboardPage = () => {
                 {(() => {
                   const cs = liveApiStats?.cartSummary
                   const avgBasketStr = cs ? formatTl(cs.averageCart) : "0,00 TL"
-                  const totalSoldItems = cs ? (cs.totalSoldItems ?? 0) : 0
+                  const avgPriceStr = cs ? formatTl(cs.averagePrice) : "0,00 TL"
                   const avgProdStr = cs
+                    ? new Intl.NumberFormat("tr-TR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(cs.averageProductCount || 0)
+                    : "0,0"
+                  const avgQtyStr = cs
                     ? new Intl.NumberFormat("tr-TR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(cs.averageQuantityCount || 0)
                     : "0,0"
-                  const activeOrders = cs ? (cs.activeOrdersCount ?? 0) : 0
                   return (
                     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px" }}>
                       <div>
@@ -2896,15 +2877,15 @@ const EntegreShopDashboardPage = () => {
                       </div>
                       <div>
                         <div style={{ fontSize: "11px", color: "#64748b", marginBottom: "3px" }}>
-                          Toplam Satılan Ürün
+                          Fiyat Ortalaması
                         </div>
                         <div style={{ fontSize: "14px", fontWeight: 700, color: "#0f172a" }}>
-                          {totalSoldItems} Adet
+                          {avgPriceStr}
                         </div>
                       </div>
                       <div>
                         <div style={{ fontSize: "11px", color: "#64748b", marginBottom: "3px" }}>
-                          Sepet Ürün Ortalaması
+                          Ürün Ortalaması
                         </div>
                         <div style={{ fontSize: "14px", fontWeight: 700, color: "#0f172a" }}>
                           {avgProdStr}
@@ -2912,10 +2893,10 @@ const EntegreShopDashboardPage = () => {
                       </div>
                       <div>
                         <div style={{ fontSize: "11px", color: "#64748b", marginBottom: "3px" }}>
-                          Aktif Sipariş
+                          Adet Ortalaması
                         </div>
                         <div style={{ fontSize: "14px", fontWeight: 700, color: "#0f172a" }}>
-                          {activeOrders}
+                          {avgQtyStr}
                         </div>
                       </div>
                     </div>
@@ -3008,7 +2989,7 @@ const EntegreShopDashboardPage = () => {
                   }}
                 >
                   <div
-                    onClick={handleSimulateNewVisitor}
+                    onClick={fetchLiveStats}
                     title="Canlı ziyaretçi sayısını yenilemek için tıklayın"
                     style={{
                       position: "relative",
@@ -3204,100 +3185,131 @@ const EntegreShopDashboardPage = () => {
               </div>
 
               <div style={{ width: "100%", height: "235px" }}>
-                <svg viewBox="0 0 740 230" style={{ width: "100%", height: "100%" }}>
-                  <defs>
-                    <linearGradient id="tsxSalesGreenFill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#10b981" stopOpacity="0.34" />
-                      <stop offset="100%" stopColor="#10b981" stopOpacity="0.03" />
-                    </linearGradient>
-                    <linearGradient id="tsxSalesBlueFill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#1976d2" stopOpacity="0.38" />
-                      <stop offset="100%" stopColor="#1976d2" stopOpacity="0.05" />
-                    </linearGradient>
-                  </defs>
+                {(() => {
+                  const cd = liveApiStats?.chartData || {
+                    labels: ["00:00", "04:00", "08:00", "12:00", "16:00", "20:00"],
+                    orders: [0, 0, 0, 0, 0, 0],
+                    revenue: [0, 0, 0, 0, 0, 0],
+                  }
+                  const labels: string[] = Array.isArray(cd.labels) && cd.labels.length > 0 ? cd.labels : ["-"]
+                  const ordersArr: number[] = Array.isArray(cd.orders) ? cd.orders : labels.map(() => 0)
+                  const revArr: number[] = Array.isArray(cd.revenue) ? cd.revenue : labels.map(() => 0)
+                  const maxRevRaw = Math.max(0, ...revArr)
+                  const maxOrdRaw = Math.max(0, ...ordersArr)
+                  const maxRev = maxRevRaw > 0 ? Math.ceil(maxRevRaw / 500) * 500 : 1000
+                  const maxOrd = maxOrdRaw > 0 ? Math.max(4, Math.ceil(maxOrdRaw / 4) * 4) : 4
 
-                  <g stroke="#f1f5f9" strokeWidth="1">
-                    <line x1="42" y1="25" x2="700" y2="25" />
-                    <line x1="42" y1="68" x2="700" y2="68" />
-                    <line x1="42" y1="111" x2="700" y2="111" />
-                    <line x1="42" y1="154" x2="700" y2="154" />
-                    <line x1="42" y1="195" x2="700" y2="195" />
-                  </g>
+                  const leftX = 52
+                  const rightX = 694
+                  const topY = 25
+                  const bottomY = 195
+                  const plotH = bottomY - topY
+                  const stepX = labels.length > 1 ? (rightX - leftX) / (labels.length - 1) : 0
 
-                  <g fontSize="10" fill="#64748b" fontWeight="500">
-                    <text x="8" y="28">80 B</text>
-                    <text x="8" y="71">60 B</text>
-                    <text x="8" y="114">40 B</text>
-                    <text x="8" y="157">20 B</text>
-                    <text x="24" y="198">0</text>
-                  </g>
+                  const ptsX = labels.map((_, i) =>
+                    labels.length > 1 ? leftX + i * stepX : (leftX + rightX) / 2
+                  )
+                  const ordPts = ordersArr.map((v, i) => ({
+                    x: ptsX[i] ?? leftX,
+                    y: bottomY - (Math.min(v, maxOrd) / maxOrd) * plotH,
+                  }))
+                  const revPts = revArr.map((v, i) => ({
+                    x: ptsX[i] ?? leftX,
+                    y: bottomY - (Math.min(v, maxRev) / maxRev) * plotH,
+                  }))
 
-                  <g fontSize="10" fill="#64748b" fontWeight="500" textAnchor="end">
-                    <text x="725" y="28">20</text>
-                    <text x="725" y="71">15</text>
-                    <text x="725" y="114">10</text>
-                    <text x="725" y="157">5</text>
-                    <text x="725" y="198">0</text>
-                  </g>
+                  const toLine = (pts: Array<{ x: number; y: number }>) =>
+                    pts.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ")
+                  const toArea = (pts: Array<{ x: number; y: number }>) =>
+                    pts.length > 0
+                      ? `${toLine(pts)} L${pts[pts.length - 1].x.toFixed(1)},${bottomY} L${pts[0].x.toFixed(1)},${bottomY} Z`
+                      : ""
 
-                  <path
-                    d="M42,36 C80,50 105,68 124,68 C155,68 180,78 206,78 C235,78 260,58 288,58 C316,58 342,78 370,78 C398,78 424,38 452,42 C480,46 506,148 534,148 C562,148 588,82 616,82 C644,82 672,155 698,175 L698,195 L42,195 Z"
-                    fill="url(#tsxSalesGreenFill)"
-                  />
-                  <path
-                    d="M42,36 C80,50 105,68 124,68 C155,68 180,78 206,78 C235,78 260,58 288,58 C316,58 342,78 370,78 C398,78 424,38 452,42 C480,46 506,148 534,148 C562,148 588,82 616,82 C644,82 672,155 698,175"
-                    fill="none"
-                    stroke="#10b981"
-                    strokeWidth="2"
-                  />
+                  const fmtAxisTl = (v: number) =>
+                    v >= 1000 ? `${(v / 1000).toFixed(v % 1000 === 0 ? 0 : 1)} B` : `${Math.round(v)} ₺`
 
-                  <path
-                    d="M42,68 C80,85 105,104 124,104 C155,104 180,118 206,118 C235,118 260,80 288,80 C316,80 342,112 370,112 C398,112 424,96 452,98 C480,100 506,166 534,166 C562,166 588,114 616,114 C644,114 672,170 698,186 L698,195 L42,195 Z"
-                    fill="url(#tsxSalesBlueFill)"
-                  />
-                  <path
-                    d="M42,68 C80,85 105,104 124,104 C155,104 180,118 206,118 C235,118 260,80 288,80 C316,80 342,112 370,112 C398,112 424,96 452,98 C480,100 506,166 534,166 C562,166 588,114 616,114 C644,114 672,170 698,186"
-                    fill="none"
-                    stroke="#1976d2"
-                    strokeWidth="2"
-                  />
+                  return (
+                    <svg viewBox="0 0 740 230" style={{ width: "100%", height: "100%" }}>
+                      <defs>
+                        <linearGradient id="tsxSalesGreenFill" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#10b981" stopOpacity="0.30" />
+                          <stop offset="100%" stopColor="#10b981" stopOpacity="0.02" />
+                        </linearGradient>
+                        <linearGradient id="tsxSalesBlueFill" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#1976d2" stopOpacity="0.34" />
+                          <stop offset="100%" stopColor="#1976d2" stopOpacity="0.03" />
+                        </linearGradient>
+                      </defs>
 
-                  <g fill="#10b981" stroke="#ffffff" strokeWidth="1.5">
-                    <circle cx="42" cy="36" r="4" />
-                    <circle cx="124" cy="68" r="4" />
-                    <circle cx="206" cy="78" r="4" />
-                    <circle cx="288" cy="58" r="4" />
-                    <circle cx="370" cy="78" r="4" />
-                    <circle cx="452" cy="42" r="4" />
-                    <circle cx="534" cy="148" r="4" />
-                    <circle cx="616" cy="82" r="4" />
-                    <circle cx="698" cy="175" r="4" />
-                  </g>
+                      <g stroke="#f1f5f9" strokeWidth="1">
+                        {[0, 1, 2, 3, 4].map((t) => {
+                          const y = topY + (plotH / 4) * t
+                          return <line key={t} x1={leftX} y1={y} x2={rightX} y2={y} />
+                        })}
+                      </g>
 
-                  <g fill="#1976d2" stroke="#ffffff" strokeWidth="1.5">
-                    <circle cx="42" cy="68" r="4" />
-                    <circle cx="124" cy="104" r="4" />
-                    <circle cx="206" cy="118" r="4" />
-                    <circle cx="288" cy="80" r="4" />
-                    <circle cx="370" cy="112" r="4" />
-                    <circle cx="452" cy="98" r="4" />
-                    <circle cx="534" cy="166" r="4" />
-                    <circle cx="616" cy="114" r="4" />
-                    <circle cx="698" cy="186" r="4" />
-                  </g>
+                      <g fontSize="9.5" fill="#64748b" fontWeight="500">
+                        {[4, 3, 2, 1, 0].map((step, idx) => {
+                          const y = topY + (plotH / 4) * idx + 3
+                          return (
+                            <text key={step} x="6" y={y}>
+                              {step === 0 ? "0" : fmtAxisTl((maxRev / 4) * step)}
+                            </text>
+                          )
+                        })}
+                      </g>
 
-                  <g fontSize="9.5" fill="#64748b" fontWeight="500" textAnchor="middle">
-                    <text x="42" y="216">01.11.2026</text>
-                    <text x="124" y="216">02.11.2026</text>
-                    <text x="206" y="216">03.11.2026</text>
-                    <text x="288" y="216">04.11.2026</text>
-                    <text x="370" y="216">05.11.2026</text>
-                    <text x="452" y="216">06.11.2026</text>
-                    <text x="534" y="216">07.11.2026</text>
-                    <text x="616" y="216">08.11.2026</text>
-                    <text x="698" y="216">09.11.2026</text>
-                  </g>
-                </svg>
+                      <g fontSize="9.5" fill="#64748b" fontWeight="500" textAnchor="end">
+                        {[4, 3, 2, 1, 0].map((step, idx) => {
+                          const y = topY + (plotH / 4) * idx + 3
+                          return (
+                            <text key={step} x="730" y={y}>
+                              {Math.round((maxOrd / 4) * step)}
+                            </text>
+                          )
+                        })}
+                      </g>
+
+                      {ordPts.length > 0 && (
+                        <>
+                          <path d={toArea(ordPts)} fill="url(#tsxSalesGreenFill)" />
+                          <path d={toLine(ordPts)} fill="none" stroke="#10b981" strokeWidth="2" />
+                        </>
+                      )}
+
+                      {revPts.length > 0 && (
+                        <>
+                          <path d={toArea(revPts)} fill="url(#tsxSalesBlueFill)" />
+                          <path d={toLine(revPts)} fill="none" stroke="#1976d2" strokeWidth="2" />
+                        </>
+                      )}
+
+                      <g fill="#10b981" stroke="#ffffff" strokeWidth="1.5">
+                        {ordPts.map((p, i) => (
+                          <circle key={`o-${i}`} cx={p.x} cy={p.y} r="3.8">
+                            <title>{`${labels[i]}: ${ordersArr[i] || 0} Sipariş`}</title>
+                          </circle>
+                        ))}
+                      </g>
+
+                      <g fill="#1976d2" stroke="#ffffff" strokeWidth="1.5">
+                        {revPts.map((p, i) => (
+                          <circle key={`r-${i}`} cx={p.x} cy={p.y} r="3.8">
+                            <title>{`${labels[i]}: ${formatTl(revArr[i] || 0)}`}</title>
+                          </circle>
+                        ))}
+                      </g>
+
+                      <g fontSize="9.5" fill="#64748b" fontWeight="500" textAnchor="middle">
+                        {labels.map((lbl, i) => (
+                          <text key={`l-${i}`} x={ptsX[i]} y="216">
+                            {lbl}
+                          </text>
+                        ))}
+                      </g>
+                    </svg>
+                  )
+                })()}
               </div>
             </div>
 
@@ -3367,47 +3379,65 @@ const EntegreShopDashboardPage = () => {
               </div>
 
               <div style={{ width: "100%", height: "235px" }}>
-                <svg viewBox="0 0 340 230" style={{ width: "100%", height: "100%" }}>
-                  <g stroke="#f1f5f9" strokeWidth="1">
-                    <line x1="40" y1="25" x2="300" y2="25" />
-                    <line x1="40" y1="59" x2="300" y2="59" />
-                    <line x1="40" y1="93" x2="300" y2="93" />
-                    <line x1="40" y1="127" x2="300" y2="127" />
-                    <line x1="40" y1="161" x2="300" y2="161" />
-                    <line x1="40" y1="195" x2="300" y2="195" />
-                  </g>
+                {(() => {
+                  const webOrders = liveApiStats?.salesPerformance?.totalOrders || 0
+                  const webRev = liveApiStats?.salesPerformance?.totalRevenue || 0
+                  const mpOrders = 0
+                  const maxRev = webRev > 0 ? Math.ceil(webRev / 500) * 500 : 1000
+                  const maxOrd = webOrders > 0 ? Math.max(4, Math.ceil(webOrders / 4) * 4) : 4
+                  const barMaxH = 165
+                  const webBarH = webRev > 0 ? Math.max(8, (webRev / maxRev) * barMaxH) : 2
+                  const webBarY = 195 - webBarH
+                  const webOrdY = webOrders > 0 ? 195 - (webOrders / maxOrd) * barMaxH : 195
+                  const fmtAxisTl = (v: number) =>
+                    v >= 1000 ? `${(v / 1000).toFixed(v % 1000 === 0 ? 0 : 1)} B` : `${Math.round(v)}`
 
-                  <g fontSize="9.5" fill="#64748b" fontWeight="500">
-                    <text x="4" y="28">400 B</text>
-                    <text x="4" y="62">320 B</text>
-                    <text x="4" y="96">240 B</text>
-                    <text x="4" y="130">160 B</text>
-                    <text x="8" y="164">80 B</text>
-                    <text x="20" y="198">0</text>
-                  </g>
+                  return (
+                    <svg viewBox="0 0 340 230" style={{ width: "100%", height: "100%" }}>
+                      <g stroke="#f1f5f9" strokeWidth="1">
+                        <line x1="44" y1="30" x2="300" y2="30" />
+                        <line x1="44" y1="71" x2="300" y2="71" />
+                        <line x1="44" y1="112" x2="300" y2="112" />
+                        <line x1="44" y1="154" x2="300" y2="154" />
+                        <line x1="44" y1="195" x2="300" y2="195" />
+                      </g>
 
-                  <g fontSize="9.5" fill="#64748b" fontWeight="500" textAnchor="end">
-                    <text x="330" y="28">120</text>
-                    <text x="330" y="70">90</text>
-                    <text x="330" y="112">60</text>
-                    <text x="330" y="155">30</text>
-                    <text x="330" y="198">0</text>
-                  </g>
+                      <g fontSize="9.5" fill="#64748b" fontWeight="500">
+                        <text x="4" y="33">{fmtAxisTl(maxRev)}</text>
+                        <text x="4" y="74">{fmtAxisTl(maxRev * 0.75)}</text>
+                        <text x="4" y="115">{fmtAxisTl(maxRev * 0.5)}</text>
+                        <text x="4" y="157">{fmtAxisTl(maxRev * 0.25)}</text>
+                        <text x="20" y="198">0</text>
+                      </g>
 
-                  <rect x="68" y="54" width="86" height="141" fill="#2584f4" rx="2" />
-                  <rect x="192" y="191" width="86" height="4" fill="#2584f4" rx="1" />
+                      <g fontSize="9.5" fill="#64748b" fontWeight="500" textAnchor="end">
+                        <text x="330" y="33">{maxOrd}</text>
+                        <text x="330" y="74">{Math.round(maxOrd * 0.75)}</text>
+                        <text x="330" y="115">{Math.round(maxOrd * 0.5)}</text>
+                        <text x="330" y="157">{Math.round(maxOrd * 0.25)}</text>
+                        <text x="330" y="198">0</text>
+                      </g>
 
-                  <line x1="111" y1="30" x2="235" y2="193" stroke="#10b981" strokeWidth="2" />
-                  <circle cx="111" cy="30" r="4" fill="#10b981" stroke="#ffffff" strokeWidth="1.5" />
-                  <circle cx="235" cy="193" r="4" fill="#10b981" stroke="#ffffff" strokeWidth="1.5" />
+                      <rect x="72" y={webBarY} width="78" height={webBarH} fill="#2584f4" rx="2">
+                        <title>{`Web Mağaza: ${formatTl(webRev)}`}</title>
+                      </rect>
+                      <rect x="192" y="193" width="78" height="2" fill="#cbd5e1" rx="1" />
 
-                  <text x="111" y="215" fontSize="10.5" fill="#475569" fontWeight="600" textAnchor="middle">
-                    EntegreShop
-                  </text>
-                  <text x="235" y="215" fontSize="10.5" fill="#475569" fontWeight="500" textAnchor="middle">
-                    Trendyol
-                  </text>
-                </svg>
+                      <line x1="111" y1={webOrdY} x2="231" y2="195" stroke="#10b981" strokeWidth="2" />
+                      <circle cx="111" cy={webOrdY} r="4" fill="#10b981" stroke="#ffffff" strokeWidth="1.5">
+                        <title>{`Web Mağaza: ${webOrders} Sipariş`}</title>
+                      </circle>
+                      <circle cx="231" cy="195" r="4" fill="#10b981" stroke="#ffffff" strokeWidth="1.5" />
+
+                      <text x="111" y="215" fontSize="10" fill="#475569" fontWeight="600" textAnchor="middle">
+                        Web Mağaza ({webOrders})
+                      </text>
+                      <text x="231" y="215" fontSize="10" fill="#475569" fontWeight="500" textAnchor="middle">
+                        Pazaryeri ({mpOrders})
+                      </text>
+                    </svg>
+                  )
+                })()}
               </div>
             </div>
 
@@ -3654,40 +3684,98 @@ const EntegreShopDashboardPage = () => {
                 </span>
               </div>
 
-              <div style={{ display: "flex", justifyContent: "center", margin: "8px 0" }}>
-                <svg viewBox="0 0 220 220" style={{ width: "185px", height: "185px" }}>
-                  <circle cx="110" cy="110" r="70" fill="none" stroke="#1570ef" strokeWidth="44" strokeDasharray="184.7 439.8" transform="rotate(-90 110 110)" />
-                  <circle cx="110" cy="110" r="70" fill="none" stroke="#6950e8" strokeWidth="44" strokeDasharray="111.3 439.8" strokeDashoffset="-186" transform="rotate(-90 110 110)" />
-                  <circle cx="110" cy="110" r="70" fill="none" stroke="#00ba7c" strokeWidth="44" strokeDasharray="69.5 439.8" strokeDashoffset="-298.5" transform="rotate(-90 110 110)" />
-                  <circle cx="110" cy="110" r="70" fill="none" stroke="#f5a623" strokeWidth="44" strokeDasharray="65.5 439.8" strokeDashoffset="-369" transform="rotate(-90 110 110)" />
-                  <circle cx="110" cy="110" r="70" fill="none" stroke="#f43f5e" strokeWidth="44" strokeDasharray="8.8 439.8" strokeDashoffset="-435.5" transform="rotate(-90 110 110)" />
-                  <g fontSize="10" fontWeight="700" fill="#ffffff" textAnchor="middle">
-                    <text x="175" y="102">42.0%</text>
-                    <text x="95" y="178">25.3%</text>
-                    <text x="45" y="114">15.8%</text>
-                    <text x="72" y="58">14.9%</text>
-                  </g>
-                </svg>
-              </div>
+              {(() => {
+                const pmList: Array<{ key: string; name: string; color: string; count: number; percentage: number }> =
+                  Array.isArray(liveApiStats?.paymentMethods) && liveApiStats.paymentMethods.length > 0
+                    ? liveApiStats.paymentMethods
+                    : [
+                        { key: "cod_cash", name: "Kapıda Nakit Ödeme", color: "#1570ef", count: 0, percentage: 0 },
+                        { key: "cod_card", name: "Kapıda Kredi Kartı ile Ödeme", color: "#6950e8", count: 0, percentage: 0 },
+                        { key: "bank_transfer", name: "Havale / EFT", color: "#00ba7c", count: 0, percentage: 0 },
+                        { key: "paytr", name: "PayTR / Online Kart", color: "#f5a623", count: 0, percentage: 0 },
+                      ]
+                const totalPm = pmList.reduce((acc, it) => acc + (it.count || 0), 0)
+                const C = 2 * Math.PI * 70
+                let offset = 0
 
-              <div
-                style={{
-                  display: "flex",
-                  flexWrap: "wrap",
-                  justifyContent: "center",
-                  gap: "6px 12px",
-                  fontSize: "10.5px",
-                  color: "#475569",
-                  fontWeight: 500,
-                }}
-              >
-                <span>🔵 Kapıda Nakit Ödeme</span>
-                <span>🟣 Kapıda Kredi Kartı İle Ödeme</span>
-                <span>🟢 Havale / EFT</span>
-                <span>🟠 PayTR</span>
-                <span>🔴 Pazaryeri</span>
-                <span>🔷 Hızlı Satış</span>
-              </div>
+                return (
+                  <>
+                    <div style={{ display: "flex", justifyContent: "center", margin: "8px 0" }}>
+                      <svg viewBox="0 0 220 220" style={{ width: "185px", height: "185px" }}>
+                        {totalPm === 0 ? (
+                          <>
+                            <circle cx="110" cy="110" r="70" fill="none" stroke="#e2e8f0" strokeWidth="40" />
+                            <text x="110" y="114" fontSize="12" fontWeight="700" fill="#94a3b8" textAnchor="middle">
+                              0 Sipariş
+                            </text>
+                          </>
+                        ) : (
+                          <>
+                            {pmList
+                              .filter((it) => it.count > 0)
+                              .map((it) => {
+                                const segLen = (it.count / totalPm) * C
+                                const dashOffset = -offset
+                                offset += segLen
+                                return (
+                                  <circle
+                                    key={it.key}
+                                    cx="110"
+                                    cy="110"
+                                    r="70"
+                                    fill="none"
+                                    stroke={it.color}
+                                    strokeWidth="40"
+                                    strokeDasharray={`${segLen} ${C}`}
+                                    strokeDashoffset={dashOffset}
+                                    transform="rotate(-90 110 110)"
+                                  >
+                                    <title>{`${it.name}: ${it.count} (%${it.percentage})`}</title>
+                                  </circle>
+                                )
+                              })}
+                            <text x="110" y="108" fontSize="15" fontWeight="800" fill="#0f172a" textAnchor="middle">
+                              {totalPm}
+                            </text>
+                            <text x="110" y="124" fontSize="10" fontWeight="600" fill="#64748b" textAnchor="middle">
+                              Sipariş
+                            </text>
+                          </>
+                        )}
+                      </svg>
+                    </div>
+
+                    <div
+                      style={{
+                        display: "flex",
+                        flexWrap: "wrap",
+                        justifyContent: "center",
+                        gap: "6px 12px",
+                        fontSize: "10.5px",
+                        color: "#475569",
+                        fontWeight: 500,
+                      }}
+                    >
+                      {pmList.map((it) => (
+                        <span key={it.key} style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                          <span
+                            style={{
+                              width: "8px",
+                              height: "8px",
+                              borderRadius: "9999px",
+                              backgroundColor: it.color,
+                              display: "inline-block",
+                            }}
+                          />
+                          <span>
+                            {it.name} (%{it.percentage})
+                          </span>
+                        </span>
+                      ))}
+                    </div>
+                  </>
+                )
+              })()}
             </div>
 
             {/* KARGO FİRMALARI */}
@@ -3722,32 +3810,97 @@ const EntegreShopDashboardPage = () => {
                 </span>
               </div>
 
-              <div style={{ display: "flex", justifyContent: "center", margin: "8px 0" }}>
-                <svg viewBox="0 0 220 220" style={{ width: "185px", height: "185px" }}>
-                  <circle cx="110" cy="110" r="70" fill="none" stroke="#1570ef" strokeWidth="44" strokeDasharray="428.8 439.8" transform="rotate(-90 110 110)" />
-                  <circle cx="110" cy="110" r="70" fill="none" stroke="#6950e8" strokeWidth="44" strokeDasharray="6.5 439.8" strokeDashoffset="-429.8" transform="rotate(-90 110 110)" />
-                  <circle cx="110" cy="110" r="70" fill="none" stroke="#00ba7c" strokeWidth="44" strokeDasharray="3.5 439.8" strokeDashoffset="-436.8" transform="rotate(-90 110 110)" />
-                  <text x="112" y="182" fontSize="10" fontWeight="700" fill="#ffffff" textAnchor="middle">
-                    97.5%
-                  </text>
-                </svg>
-              </div>
+              {(() => {
+                const ccList: Array<{ key: string; name: string; color: string; count: number; percentage: number }> =
+                  Array.isArray(liveApiStats?.cargoCompanies) && liveApiStats.cargoCompanies.length > 0
+                    ? liveApiStats.cargoCompanies
+                    : [
+                        { key: "nova", name: "KargoNOVA", color: "#1570ef", count: 0, percentage: 0 },
+                        { key: "yurtici", name: "Yurtiçi Kargo", color: "#6950e8", count: 0, percentage: 0 },
+                        { key: "aras", name: "Aras Kargo", color: "#f5a623", count: 0, percentage: 0 },
+                      ]
+                const totalCc = ccList.reduce((acc, it) => acc + (it.count || 0), 0)
+                const C = 2 * Math.PI * 70
+                let offset = 0
 
-              <div
-                style={{
-                  display: "flex",
-                  flexWrap: "wrap",
-                  justifyContent: "center",
-                  gap: "8px 14px",
-                  fontSize: "10.5px",
-                  color: "#475569",
-                  fontWeight: 500,
-                }}
-              >
-                <span>🔵 Yurtiçi Kargo</span>
-                <span>🟣 Aras Kargo Marketplace</span>
-                <span>🟢 PTT Kargo</span>
-              </div>
+                return (
+                  <>
+                    <div style={{ display: "flex", justifyContent: "center", margin: "8px 0" }}>
+                      <svg viewBox="0 0 220 220" style={{ width: "185px", height: "185px" }}>
+                        {totalCc === 0 ? (
+                          <>
+                            <circle cx="110" cy="110" r="70" fill="none" stroke="#e2e8f0" strokeWidth="40" />
+                            <text x="110" y="114" fontSize="12" fontWeight="700" fill="#94a3b8" textAnchor="middle">
+                              0 Paket
+                            </text>
+                          </>
+                        ) : (
+                          <>
+                            {ccList
+                              .filter((it) => it.count > 0)
+                              .map((it) => {
+                                const segLen = (it.count / totalCc) * C
+                                const dashOffset = -offset
+                                offset += segLen
+                                return (
+                                  <circle
+                                    key={it.key}
+                                    cx="110"
+                                    cy="110"
+                                    r="70"
+                                    fill="none"
+                                    stroke={it.color}
+                                    strokeWidth="40"
+                                    strokeDasharray={`${segLen} ${C}`}
+                                    strokeDashoffset={dashOffset}
+                                    transform="rotate(-90 110 110)"
+                                  >
+                                    <title>{`${it.name}: ${it.count} (%${it.percentage})`}</title>
+                                  </circle>
+                                )
+                              })}
+                            <text x="110" y="108" fontSize="15" fontWeight="800" fill="#0f172a" textAnchor="middle">
+                              {totalCc}
+                            </text>
+                            <text x="110" y="124" fontSize="10" fontWeight="600" fill="#64748b" textAnchor="middle">
+                              Paket
+                            </text>
+                          </>
+                        )}
+                      </svg>
+                    </div>
+
+                    <div
+                      style={{
+                        display: "flex",
+                        flexWrap: "wrap",
+                        justifyContent: "center",
+                        gap: "6px 12px",
+                        fontSize: "10.5px",
+                        color: "#475569",
+                        fontWeight: 500,
+                      }}
+                    >
+                      {ccList.map((it) => (
+                        <span key={it.key} style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                          <span
+                            style={{
+                              width: "8px",
+                              height: "8px",
+                              borderRadius: "9999px",
+                              backgroundColor: it.color,
+                              display: "inline-block",
+                            }}
+                          />
+                          <span>
+                            {it.name} ({it.count} · %{it.percentage})
+                          </span>
+                        </span>
+                      ))}
+                    </div>
+                  </>
+                )
+              })()}
             </div>
 
             {/* TRAFİK KAYNAKLARI */}
@@ -3873,42 +4026,58 @@ const EntegreShopDashboardPage = () => {
                 </tr>
               </thead>
               <tbody>
-                {topProductsList.map((item, idx) => (
-                  <tr key={item.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
-                    <td style={{ padding: "10px 12px" }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                        <img
-                          src={item.thumbnail || DEFAULT_THUMBS[idx % DEFAULT_THUMBS.length]}
-                          alt={item.title}
-                          style={{
-                            width: "44px",
-                            height: "44px",
-                            borderRadius: "8px",
-                            border: "1px solid #e2e8f0",
-                            objectFit: "cover",
-                            flexShrink: 0,
-                          }}
-                        />
-                        <div>
-                          <div style={{ fontWeight: 600, color: "#1e293b" }}>{item.title}</div>
-                          <div style={{ fontSize: "11px", color: "#94a3b8" }}>{item.code}</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td style={{ padding: "10px 12px", textAlign: "center", fontWeight: 700 }}>
-                      {item.qty}
-                    </td>
-                    <td style={{ padding: "10px 12px", textAlign: "right", fontWeight: 600 }}>
-                      {item.price}
-                    </td>
-                    <td style={{ padding: "10px 12px", textAlign: "right", color: "#64748b" }}>
-                      {item.cost}
-                    </td>
-                    <td style={{ padding: "10px 12px", textAlign: "right", fontWeight: 700, color: "#0f172a" }}>
-                      {item.total}
+                {topProductsList.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={5}
+                      style={{
+                        padding: "24px 12px",
+                        textAlign: "center",
+                        color: "#94a3b8",
+                        fontSize: "12px",
+                      }}
+                    >
+                      Bu dönem için ürün satışı bulunmuyor.
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  topProductsList.map((item, idx) => (
+                    <tr key={item.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
+                      <td style={{ padding: "10px 12px" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+                          <img
+                            src={item.thumbnail || DEFAULT_THUMBS[idx % DEFAULT_THUMBS.length]}
+                            alt={item.title}
+                            style={{
+                              width: "44px",
+                              height: "44px",
+                              borderRadius: "8px",
+                              border: "1px solid #e2e8f0",
+                              objectFit: "cover",
+                              flexShrink: 0,
+                            }}
+                          />
+                          <div>
+                            <div style={{ fontWeight: 600, color: "#1e293b" }}>{item.title}</div>
+                            <div style={{ fontSize: "11px", color: "#94a3b8" }}>{item.code}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td style={{ padding: "10px 12px", textAlign: "center", fontWeight: 700 }}>
+                        {item.qty}
+                      </td>
+                      <td style={{ padding: "10px 12px", textAlign: "right", fontWeight: 600 }}>
+                        {item.price}
+                      </td>
+                      <td style={{ padding: "10px 12px", textAlign: "right", color: "#64748b" }}>
+                        {item.cost}
+                      </td>
+                      <td style={{ padding: "10px 12px", textAlign: "right", fontWeight: 700, color: "#0f172a" }}>
+                        {item.total}
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
