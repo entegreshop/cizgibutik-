@@ -2195,19 +2195,59 @@ const SiparisYonetimiPage = () => {
                             )}
                           </td>
                           <td className="py-3.5 px-4">
-                            {cart.whatsapp_status === "Bekliyor" ? (
-                              <span className="inline-block border border-blue-500 text-blue-600 px-3 py-0.5 rounded text-[11px] font-semibold">
-                                Bekliyor
-                              </span>
-                            ) : (
-                              <div className="flex flex-col items-start gap-0.5">
-                                <span className="inline-block border border-red-400 text-red-500 px-3 py-0.5 rounded text-[11px] font-semibold">
-                                  Gönderilmedi
-                                </span>
-                                <span className="text-[10px] text-zinc-600 mt-0.5">{cart.whatsapp_reason}</span>
-                                <span className="text-[10px] text-zinc-400">{cart.whatsapp_date}</span>
-                              </div>
-                            )}
+                            {(() => {
+                              const cleanWa = String(cart.phone || "").replace(/[^0-9]/g, "")
+                              const waPhone = cleanWa.length === 10 ? `90${cleanWa}` : cleanWa.startsWith("0") ? `90${cleanWa.slice(1)}` : cleanWa
+                              const sendWaReminder = async () => {
+                                if (!waPhone || waPhone.length < 10) return
+                                const firstItem = cart.items?.[0]?.title || "sepetinizdeki ürünler"
+                                const msg = `Merhaba ${cart.customer_name || ""}, Çizgi Butik sepetinizde bekleyen "${firstItem}" ürününüzü tamamlamak ister misiniz? https://cizgibutik.com/tr/cart`
+                                window.open(`https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer")
+                                try {
+                                  await fetch("/admin/order-operations", {
+                                    method: "POST",
+                                    credentials: "include",
+                                    headers: { "Content-Type": "application/json" },
+                                    body: JSON.stringify({
+                                      action: "mark_abandoned_reminded",
+                                      cart_id: cart.id,
+                                      channel: "whatsapp",
+                                    }),
+                                  })
+                                  fetchOpsData()
+                                } catch {}
+                              }
+                              if (cart.whatsapp_status === "Gönderildi") {
+                                return (
+                                  <div className="flex flex-col items-start gap-1">
+                                    <span className="inline-block border border-emerald-500 text-emerald-600 px-3 py-0.5 rounded text-[11px] font-semibold">
+                                      Gönderildi
+                                    </span>
+                                    <span className="text-[10px] text-zinc-500">{cart.whatsapp_date}</span>
+                                  </div>
+                                )
+                              }
+                              if (waPhone.length >= 10) {
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={sendWaReminder}
+                                    className="inline-block border border-emerald-500 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 px-2.5 py-0.5 rounded text-[11px] font-semibold cursor-pointer transition-colors"
+                                    title="WhatsApp ile sepet hatırlatma mesajı gönder"
+                                  >
+                                    WhatsApp Gönder
+                                  </button>
+                                )
+                              }
+                              return (
+                                <div className="flex flex-col items-start gap-0.5">
+                                  <span className="inline-block border border-red-400 text-red-500 px-3 py-0.5 rounded text-[11px] font-semibold">
+                                    Gönderilmedi
+                                  </span>
+                                  <span className="text-[10px] text-zinc-600 mt-0.5">{cart.whatsapp_reason}</span>
+                                </div>
+                              )
+                            })()}
                           </td>
                           <td className="py-3.5 px-4">
                             {cart.mobile_status === "Bekliyor" ? (
@@ -3665,14 +3705,14 @@ const SiparisYonetimiPage = () => {
         )}
       </div>
 
-      {/* CART PREVIEW MODAL (Aktif Sepetler / Terk Edilmiş Sepetler / Ödeme Hatası Detayı) */}
+      {/* CART PREVIEW MODAL (Görsel 9 & 10: Aktif Sepetler / Terk Edilmiş Sepetler Detayı) */}
       {selectedCartPreview && (
         <div
           style={{ zIndex: 100005 }}
           className="fixed inset-0 bg-slate-900/55 backdrop-blur-[2px] flex items-center justify-center p-4 animate-fade-in"
         >
           <div className="absolute inset-0" onClick={() => setSelectedCartPreview(null)} />
-          <div className="bg-white rounded-xl border border-zinc-200 shadow-2xl w-full max-w-[680px] overflow-hidden relative z-10 flex flex-col max-h-[85vh]">
+          <div className="bg-white rounded-xl border border-zinc-200 shadow-2xl w-full max-w-[920px] overflow-hidden relative z-10 flex flex-col max-h-[88vh]">
             <div
               style={{
                 backgroundColor: "#e9ecf1",
@@ -3684,10 +3724,10 @@ const SiparisYonetimiPage = () => {
             >
               <div>
                 <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-                  Sepet / Sipariş İçeriği
+                  {activeTab === "terk-edilmis-sepetler" ? "Terk Edilmiş Sepetler" : "Aktif Sepetler"}
                 </div>
                 <div className="text-[16px] font-black text-slate-900 mt-0.5">
-                  #{selectedCartPreview.cart_no || selectedCartPreview.order_no} — {selectedCartPreview.customer_name}
+                  {selectedCartPreview.cart_no || selectedCartPreview.order_no} Nolu Sepet Detayı
                 </div>
               </div>
               <button
@@ -3699,63 +3739,145 @@ const SiparisYonetimiPage = () => {
               </button>
             </div>
 
-            <div className="p-6 overflow-y-auto flex flex-col gap-4">
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 bg-slate-50 p-4 rounded-lg border border-slate-200 text-xs">
-                <div>
-                  <span className="text-slate-400 font-semibold block">Müşteri</span>
-                  <span className="font-bold text-slate-800">{selectedCartPreview.customer_name}</span>
+            <div className="p-5 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 gap-5 bg-[#f8fafc]">
+              {/* Sol Kolon: Sepet Ürünleri Tablosu */}
+              <div className="lg:col-span-8 bg-white border border-slate-200 rounded-lg overflow-hidden shadow-xs flex flex-col">
+                <div className="px-4 py-3 border-b border-slate-200 text-xs font-bold text-slate-800">
+                  Sepet ({(selectedCartPreview.items || []).length} ürün)
                 </div>
-                <div>
-                  <span className="text-slate-400 font-semibold block">Telefon / E-Posta</span>
-                  <span className="font-bold text-slate-800">
-                    {selectedCartPreview.phone || selectedCartPreview.customer_phone || selectedCartPreview.email || "-"}
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead>
+                      <tr className="bg-slate-50 border-b border-slate-200 font-semibold text-slate-600">
+                        <th className="py-2.5 px-3">Ürün</th>
+                        <th className="py-2.5 px-3 text-right">Fiyat</th>
+                        <th className="py-2.5 px-3 text-center">KDV</th>
+                        <th className="py-2.5 px-3 text-center">Miktar</th>
+                        <th className="py-2.5 px-3 text-right">Tutar</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {(selectedCartPreview.items || []).map((it: any, i: number) => (
+                        <tr key={i}>
+                          <td className="py-3 px-3">
+                            <div className="flex items-center gap-3">
+                              {it.thumbnail ? (
+                                <img
+                                  src={it.thumbnail}
+                                  alt={it.title}
+                                  className="w-11 h-14 object-cover rounded border border-slate-200 flex-shrink-0"
+                                />
+                              ) : (
+                                <div className="w-11 h-14 rounded border border-slate-200 bg-slate-100 flex items-center justify-center text-[10px] text-slate-400 flex-shrink-0">
+                                  Görsel
+                                </div>
+                              )}
+                              <div className="flex flex-col gap-0.5 min-w-0">
+                                <span className="font-bold text-slate-800 leading-snug">{it.title}</span>
+                                {it.sku && <span className="text-[11px] text-slate-500">#{it.sku}</span>}
+                                <span className="text-[11px] text-slate-500">{it.variant_title || "Standart"}</span>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-3 px-3 text-right font-medium text-slate-700 whitespace-nowrap">
+                            {Number(it.unit_price || 0).toLocaleString("tr-TR", { minimumFractionDigits: 2 })} TL
+                          </td>
+                          <td className="py-3 px-3 text-center text-slate-600">%10</td>
+                          <td className="py-3 px-3 text-center font-bold text-slate-800 whitespace-nowrap">
+                            {it.quantity} Adet
+                          </td>
+                          <td className="py-3 px-3 text-right font-bold text-slate-900 whitespace-nowrap">
+                            {Number((it.unit_price || 0) * (it.quantity || 1)).toLocaleString("tr-TR", { minimumFractionDigits: 2 })} TL
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Sağ Kolon: Sepet Özeti & Müşteri Bilgileri */}
+              <div className="lg:col-span-4 bg-white border border-slate-200 rounded-lg p-4 shadow-xs flex flex-col gap-4 h-fit">
+                <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+                  <div>
+                    <div className="text-sm font-black text-[#1976d2]">
+                      {selectedCartPreview.cart_no || selectedCartPreview.order_no}
+                    </div>
+                    <div className="text-[11px] font-semibold text-slate-600 mt-0.5">Çizgi Butik</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">{selectedCartPreview.created_at}</div>
+                  </div>
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-1 rounded bg-slate-100 text-slate-700 border border-slate-200">
+                    ÇİZGİ BUTİK
                   </span>
                 </div>
-                <div>
-                  <span className="text-slate-400 font-semibold block">Tarih</span>
-                  <span className="font-bold text-slate-800">{selectedCartPreview.created_at}</span>
+
+                <div className="flex items-center justify-between border-b border-slate-100 pb-3 text-xs">
+                  <span className="font-semibold text-slate-500">Sepet Tutarı</span>
+                  <span className="text-sm font-black text-slate-900">
+                    {Number(selectedCartPreview.amount || 0).toLocaleString("tr-TR", { minimumFractionDigits: 2 })} TL
+                  </span>
                 </div>
-              </div>
 
-              <div className="border border-slate-200 rounded-lg overflow-hidden">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead>
-                    <tr className="bg-slate-50 border-b border-slate-200 font-bold text-slate-700 divide-x divide-slate-200">
-                      <th className="py-2.5 px-3">Ürün</th>
-                      <th className="py-2.5 px-3">Varyant / SKU</th>
-                      <th className="py-2.5 px-3 text-center">Adet</th>
-                      <th className="py-2.5 px-3 text-right">Birim Fiyat</th>
-                      <th className="py-2.5 px-3 text-right">Toplam</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {(selectedCartPreview.items || []).map((it: any, i: number) => (
-                      <tr key={i} className="divide-x divide-slate-200">
-                        <td className="py-2.5 px-3 font-semibold text-slate-800">{it.title}</td>
-                        <td className="py-2.5 px-3 text-slate-600">{it.variant_title || "-"} {it.sku ? `(${it.sku})` : ""}</td>
-                        <td className="py-2.5 px-3 text-center font-bold">{it.quantity}</td>
-                        <td className="py-2.5 px-3 text-right">
-                          {Number(it.unit_price || 0).toLocaleString("tr-TR", { minimumFractionDigits: 2 })} TL
-                        </td>
-                        <td className="py-2.5 px-3 text-right font-bold text-slate-900">
-                          {Number((it.unit_price || 0) * (it.quantity || 1)).toLocaleString("tr-TR", { minimumFractionDigits: 2 })} TL
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="flex items-center justify-between pt-2">
-                <span className="text-xs font-bold text-slate-500">Genel Toplam</span>
-                <span className="text-base font-black text-slate-900">
-                  {Number(selectedCartPreview.amount || 0).toLocaleString("tr-TR", { minimumFractionDigits: 2 })} TL
-                </span>
+                <div className="flex flex-col gap-1.5 text-xs">
+                  <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                    Müşteri ({selectedCartPreview.has_member_account ? "Üye" : "Ziyaretçi"})
+                  </div>
+                  <div className="font-bold text-slate-800">
+                    {selectedCartPreview.customer_name || "Ziyaretçi"}
+                  </div>
+                  {selectedCartPreview.email && selectedCartPreview.email !== "E-posta girilmedi" && (
+                    <div className="text-slate-600 break-all">{selectedCartPreview.email}</div>
+                  )}
+                  {(selectedCartPreview.phone || selectedCartPreview.customer_phone) && (
+                    <div className="font-semibold text-slate-700">
+                      {selectedCartPreview.phone || selectedCartPreview.customer_phone}
+                    </div>
+                  )}
+                  <div className="pt-2 mt-1 border-t border-slate-100">
+                    <span className="text-[11px] text-slate-400 block">IP Adresi</span>
+                    <span className="text-[11px] font-mono text-slate-600 break-all">
+                      {selectedCartPreview.ip_address || "-"}
+                    </span>
+                  </div>
+                </div>
               </div>
             </div>
 
-            <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
-              {selectedCartPreview.cart_id && (
+            <div className="px-6 py-3.5 bg-white border-t border-slate-200 flex justify-end gap-2">
+              {(() => {
+                const rawPh = String(selectedCartPreview.phone || selectedCartPreview.customer_phone || "").replace(/[^0-9]/g, "")
+                const waPh = rawPh.length === 10 ? `90${rawPh}` : rawPh.startsWith("0") ? `90${rawPh.slice(1)}` : rawPh
+                if (waPh.length >= 10) {
+                  return (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const firstItem = selectedCartPreview.items?.[0]?.title || "sepetinizdeki ürünler"
+                        const msg = `Merhaba ${selectedCartPreview.customer_name || ""}, Çizgi Butik sepetinizde bekleyen "${firstItem}" ürününüzü tamamlamak ister misiniz? https://cizgibutik.com/tr/cart`
+                        window.open(`https://wa.me/${waPh}?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer")
+                        try {
+                          await fetch("/admin/order-operations", {
+                            method: "POST",
+                            credentials: "include",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                              action: "mark_abandoned_reminded",
+                              cart_id: selectedCartPreview.id || selectedCartPreview.cart_id,
+                              channel: "whatsapp",
+                            }),
+                          })
+                          fetchOpsData()
+                        } catch {}
+                      }}
+                      className="bg-[#25d366] hover:bg-emerald-600 text-white font-bold text-xs px-4 py-2 rounded shadow-sm cursor-pointer"
+                    >
+                      WhatsApp Hatırlat
+                    </button>
+                  )
+                }
+                return null
+              })()}
+              {(selectedCartPreview.cart_id || String(selectedCartPreview.id || "").startsWith("cart_")) && (
                 <button
                   type="button"
                   onClick={() => {

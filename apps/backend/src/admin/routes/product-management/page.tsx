@@ -6906,80 +6906,211 @@ const IkasProductsPage = () => {
 
               {/* Card 6: SEO */}
               <div className="bg-white border border-slate-100 shadow-sm rounded-xl p-6 space-y-6">
-                <div className="space-y-1 relative">
-                  <label className="text-[12px] text-slate-700 block font-normal">SEO Başlığı <span className="text-orange-600">({seoTitle.length})</span></label>
-                  <div className="relative">
-                    <textarea
-                      value={seoTitle}
-                      onChange={(e) => setSeoTitle(e.target.value)}
-                      rows={2}
-                      className="w-full bg-white border border-slate-300 rounded p-3 text-sm focus:outline-none focus:border-indigo-500 text-slate-800 pr-12 resize-none"
-                    />
-                    <button 
-                      type="button"
-                      onClick={() => {
-                        setSeoTitle(`${productName || "Ürün"} | En Uygun Fiyatlar ve İndirimler`)
-                        if (!seoKeywords) setSeoKeywords(productName)
-                      }}
-                      className="absolute right-2 top-2 p-1 border border-slate-400 rounded hover:bg-slate-100 transition-colors text-slate-600 flex items-center justify-center"
-                    >
-                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                        <text x="4" y="16" fontSize="13" fontWeight="bold" fill="currentColor" stroke="none">Ai</text>
-                        <path d="M16 4l2 2l-2 2M18 6h-4" />
-                      </svg>
-                    </button>
-                  </div>
-                </div>
+                {(() => {
+                  const toTrSlug = (txt: string) =>
+                    String(txt || "")
+                      .replace(/İ/g, "i").replace(/I/g, "i").replace(/ı/g, "i")
+                      .replace(/Ğ/g, "g").replace(/ğ/g, "g")
+                      .replace(/Ü/g, "u").replace(/ü/g, "u")
+                      .replace(/Ş/g, "s").replace(/ş/g, "s")
+                      .replace(/Ö/g, "o").replace(/ö/g, "o")
+                      .replace(/Ç/g, "c").replace(/ç/g, "c")
+                      .toLowerCase()
+                      .replace(/[^a-z0-9\s-]/g, "")
+                      .trim()
+                      .replace(/\s+/g, "-")
+                      .replace(/-+/g, "-")
 
-                <div className="space-y-1 relative">
-                  <label className="text-[12px] text-slate-700 block font-normal">SEO Açıklaması <span className="text-orange-600">({seoDescription.length})</span></label>
-                  <div className="relative">
-                    <textarea
-                      value={seoDescription}
-                      onChange={(e) => setSeoDescription(e.target.value)}
-                      rows={3}
-                      className="w-full bg-white border border-slate-300 rounded p-3 text-sm focus:outline-none focus:border-indigo-500 text-slate-800 pr-12 resize-none"
-                    />
-                    <button 
-                      type="button"
-                      onClick={() => {
-                        setSeoDescription(`${productName || "Bu ürün"} modeli en ucuz fiyat avantajı ve indirim fırsatıyla burada. Hemen tıkla, güvenle satın al!`)
-                        if (!seoKeywords) setSeoKeywords(productName)
-                      }}
-                      className="absolute right-2 top-2 p-1 border border-slate-400 rounded hover:bg-slate-100 transition-colors text-slate-600 flex items-center justify-center"
-                    >
-                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                        <text x="4" y="16" fontSize="13" fontWeight="bold" fill="currentColor" stroke="none">Ai</text>
-                        <path d="M16 4l2 2l-2 2M18 6h-4" />
-                      </svg>
-                    </button>
-                  </div>
-                </div>
+                  const buildUniqueSeo = () => {
+                    const name = (productName || "Yeni Sezon Ürün").trim()
+                    const slug = toTrSlug(name)
+                    let h = 2166136261
+                    for (let i = 0; i < slug.length; i++) {
+                      h ^= slug.charCodeAt(i)
+                      h = Math.imul(h, 16777619)
+                    }
+                    const seed = Math.abs(h)
+                    const colorList = Array.from(
+                      new Set(
+                        (variants || [])
+                          .map((v: any) => String(v?.title || "").split("/")[0]?.trim())
+                          .filter((c: string) => c && c.length > 1 && c.length <= 20 && !/^(xs|s|m|l|xl|xxl|\d+)$/i.test(c))
+                      )
+                    ).slice(0, 3)
+                    const colorPhrase = colorList.length > 0 ? `${colorList.join(", ")} renk seçenekleriyle ` : ""
+                    const suffixes = [
+                      "Çizgi Butik",
+                      "Yeni Sezon | Çizgi Butik",
+                      "Fiyatı ve Modelleri | Çizgi Butik",
+                      "Kapıda Ödeme | Çizgi Butik",
+                    ]
+                    let genTitle = `${name} | ${suffixes[seed % suffixes.length]}`
+                    if (genTitle.length > 68) genTitle = `${name} | Çizgi Butik`
+                    const descs = [
+                      `${name}, ${colorPhrase}Çizgi Butik'te! Yeni sezon kadın giyim koleksiyonunu kapıda ödeme, hızlı kargo ve kolay değişimle hemen sipariş verin.`,
+                      `Yeni sezon ${name} modelini ${colorPhrase}keşfedin. Çizgi Butik güvencesi, kapıda nakit/kart ödeme ve hızlı kargo avantajıyla hemen satın alın!`,
+                      `${name} ile şıklığınızı tamamlayın. ${colorPhrase}özel fiyat, güvenli alışveriş ve aynı gün kargo fırsatıyla Çizgi Butik'te sizi bekliyor.`,
+                    ]
+                    let genDesc = descs[seed % descs.length].replace(/\s+/g, " ").trim()
+                    if (genDesc.length > 160) genDesc = genDesc.slice(0, 157).replace(/\s+\S*$/, "") + "..."
+                    const kw = Array.from(
+                      new Set([
+                        name.toLowerCase(),
+                        `${name.toLowerCase()} fiyatı`,
+                        `${name.toLowerCase()} modelleri`,
+                        ...colorList.map((c) => `${c.toLowerCase()} ${name.split(" ").pop()?.toLowerCase() || "kadın giyim"}`),
+                        "çizgi butik",
+                        "kadın giyim",
+                        "yeni sezon",
+                        "kapıda ödeme",
+                        "online butik",
+                      ])
+                    ).join(", ")
+                    return { genTitle, genDesc, kw, slug }
+                  }
 
-                <div className="space-y-1">
-                  <label className="text-[12px] text-slate-700 block font-normal">SEO Anahtar Kelimeleri <span className="text-orange-600">({seoKeywords.length})</span></label>
-                  <textarea
-                    value={seoKeywords}
-                    onChange={(e) => setSeoKeywords(e.target.value)}
-                    rows={3}
-                    className="w-full bg-white border border-slate-300 rounded p-3 text-sm focus:outline-none focus:border-indigo-500 text-slate-800 resize-none"
-                  />
-                </div>
+                  const previewSlug = productName
+                    ? toTrSlug(productName)
+                    : "yeni-sezon-kadin-giyim"
 
-                <div className="space-y-2 pt-2">
-                  <label className="text-[12px] text-slate-700 block font-normal">Arama Önizlemesi</label>
-                  <div className="border border-slate-200 rounded p-4 bg-white shadow-sm flex flex-col gap-1">
-                    <div className="text-[13px] text-[#202124] flex items-center gap-1">
-                      fametarz.com/ <span className="text-[#4d5156]">{productName ? productName.toLowerCase().replace(/ /g, '-').replace(/[^\w-]/g, '') : "krem-desenli-oversize-tisort-ve-sort-takimi"}</span>
-                    </div>
-                    <div className="text-[18px] text-[#1a0dab] hover:underline cursor-pointer truncate">
-                      {seoTitle || (productName ? `${productName} | En Uygun Fiyatlar` : "Krem Desenli Oversize Tişört ve Şort Takımı")}
-                    </div>
-                    <div className="text-[13px] text-[#4d5156] line-clamp-2">
-                      {seoDescription || (productName ? `${productName} modeli en ucuz fiyat avantajı ve indirim fırsatıyla burada.` : "Krem Desenli Oversize Tişört ve Şort Takımı")}
-                    </div>
-                  </div>
-                </div>
+                  return (
+                    <>
+                      <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                        <span className="text-xs font-bold text-slate-800">Google SEO Ayarları</span>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const ok = window.confirm(
+                              "Katalogdaki TÜM ürünler için benzersiz SEO Başlığı, SEO Açıklaması ve SEO Anahtar Kelimeleri otomatik üretilip veritabanına kaydedilecektir. Onaylıyor musunuz?"
+                            )
+                            if (!ok) return
+                            try {
+                              const r = await fetch("/admin/seo-generate", {
+                                method: "POST",
+                                credentials: "include",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({ overwrite: true }),
+                              })
+                              const d = await r.json()
+                              if (d?.success) {
+                                const { genTitle, genDesc, kw } = buildUniqueSeo()
+                                setSeoTitle(genTitle)
+                                setSeoDescription(genDesc)
+                                setSeoKeywords(kw)
+                                window.alert(
+                                  `Tamamlandı! Toplam ${d.totalProducts} üründen ${d.updatedCount} ürün için benzersiz SEO üretildi ve kaydedildi.`
+                                )
+                              } else {
+                                window.alert("Hata: " + (d?.error || "İşlem başarısız"))
+                              }
+                            } catch (err: any) {
+                              window.alert("Bağlantı hatası: " + (err?.message || ""))
+                            }
+                          }}
+                          className="text-[11px] font-bold px-2.5 py-1 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 cursor-pointer transition-colors"
+                        >
+                          ✨ Tüm Ürünlere Benzersiz SEO Üret
+                        </button>
+                      </div>
+
+                      <div className="space-y-1 relative">
+                        <label className="text-[12px] text-slate-700 block font-normal">SEO Başlığı <span className="text-orange-600">({seoTitle.length})</span></label>
+                        <div className="relative">
+                          <textarea
+                            value={seoTitle}
+                            onChange={(e) => setSeoTitle(e.target.value)}
+                            rows={2}
+                            className="w-full bg-white border border-slate-300 rounded p-3 text-sm focus:outline-none focus:border-indigo-500 text-slate-800 pr-12 resize-none"
+                          />
+                          <button
+                            type="button"
+                            title="Bu ürün için benzersiz SEO üret"
+                            onClick={() => {
+                              const { genTitle, genDesc, kw } = buildUniqueSeo()
+                              setSeoTitle(genTitle)
+                              if (!seoDescription) setSeoDescription(genDesc)
+                              if (!seoKeywords) setSeoKeywords(kw)
+                            }}
+                            className="absolute right-2 top-2 p-1 border border-slate-400 rounded hover:bg-slate-100 transition-colors text-slate-600 flex items-center justify-center cursor-pointer"
+                          >
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                              <text x="4" y="16" fontSize="13" fontWeight="bold" fill="currentColor" stroke="none">Ai</text>
+                              <path d="M16 4l2 2l-2 2M18 6h-4" />
+                            </svg>
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1 relative">
+                        <label className="text-[12px] text-slate-700 block font-normal">SEO Açıklaması <span className="text-orange-600">({seoDescription.length})</span></label>
+                        <div className="relative">
+                          <textarea
+                            value={seoDescription}
+                            onChange={(e) => setSeoDescription(e.target.value)}
+                            rows={3}
+                            className="w-full bg-white border border-slate-300 rounded p-3 text-sm focus:outline-none focus:border-indigo-500 text-slate-800 pr-12 resize-none"
+                          />
+                          <button
+                            type="button"
+                            title="Bu ürün için benzersiz SEO açıklaması üret"
+                            onClick={() => {
+                              const { genDesc, kw } = buildUniqueSeo()
+                              setSeoDescription(genDesc)
+                              if (!seoKeywords) setSeoKeywords(kw)
+                            }}
+                            className="absolute right-2 top-2 p-1 border border-slate-400 rounded hover:bg-slate-100 transition-colors text-slate-600 flex items-center justify-center cursor-pointer"
+                          >
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                              <text x="4" y="16" fontSize="13" fontWeight="bold" fill="currentColor" stroke="none">Ai</text>
+                              <path d="M16 4l2 2l-2 2M18 6h-4" />
+                            </svg>
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1 relative">
+                        <label className="text-[12px] text-slate-700 block font-normal">SEO Anahtar Kelimeleri <span className="text-orange-600">({seoKeywords.length})</span></label>
+                        <div className="relative">
+                          <textarea
+                            value={seoKeywords}
+                            onChange={(e) => setSeoKeywords(e.target.value)}
+                            rows={3}
+                            className="w-full bg-white border border-slate-300 rounded p-3 text-sm focus:outline-none focus:border-indigo-500 text-slate-800 pr-12 resize-none"
+                          />
+                          <button
+                            type="button"
+                            title="Bu ürün için benzersiz anahtar kelimeler üret"
+                            onClick={() => {
+                              const { kw } = buildUniqueSeo()
+                              setSeoKeywords(kw)
+                            }}
+                            className="absolute right-2 top-2 p-1 border border-slate-400 rounded hover:bg-slate-100 transition-colors text-slate-600 flex items-center justify-center cursor-pointer"
+                          >
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                              <text x="4" y="16" fontSize="13" fontWeight="bold" fill="currentColor" stroke="none">Ai</text>
+                              <path d="M16 4l2 2l-2 2M18 6h-4" />
+                            </svg>
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="space-y-2 pt-2">
+                        <label className="text-[12px] text-slate-700 block font-normal">Arama Önizlemesi</label>
+                        <div className="border border-slate-200 rounded p-4 bg-white shadow-sm flex flex-col gap-1">
+                          <div className="text-[12.5px] text-[#202124] flex items-center gap-1 truncate">
+                            https://cizgibutik.com/tr/products/<span className="text-[#4d5156]">{previewSlug}</span>
+                          </div>
+                          <div className="text-[17px] text-[#1a0dab] hover:underline cursor-pointer truncate font-medium">
+                            {seoTitle || (productName ? `${productName} | Çizgi Butik` : "Çizgi Butik | Yeni Sezon Kadın Giyim")}
+                          </div>
+                          <div className="text-[13px] text-[#4d5156] line-clamp-2">
+                            {seoDescription || (productName ? `${productName}, kapıda ödeme, hızlı kargo ve kolay değişim avantajıyla Çizgi Butik'te!` : "Yeni sezon kadın giyim koleksiyonu Çizgi Butik'te.")}
+                          </div>
+                        </div>
+                      </div>
+                    </>
+                  )
+                })()}
               </div>
             </div>
           </div>

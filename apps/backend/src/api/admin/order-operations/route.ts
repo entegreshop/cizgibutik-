@@ -195,12 +195,14 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
             cli.cart_id,
             cli.title,
             cli.subtitle,
-            cli.thumbnail,
+            COALESCE(NULLIF(cli.thumbnail, ''), p.thumbnail) as thumbnail,
             cli.quantity,
             cli.unit_price,
             cli.variant_sku,
             cli.variant_title
           FROM "cart_line_item" cli
+          LEFT JOIN "product_variant" pv ON pv.id = cli.variant_id
+          LEFT JOIN "product" p ON p.id = pv.product_id
           WHERE cli.deleted_at IS NULL
             AND cli.cart_id = ANY($1::text[])
         `,
@@ -255,6 +257,8 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
           amount: totalAmount,
           created_at: formatTrDateTime(c.created_at),
           created_at_raw: c.created_at,
+          updated_at_raw: c.updated_at || c.created_at,
+          ip_address: c.metadata?.ip_address || c.metadata?.client_ip || "-",
           has_member_account: Boolean(c.customer_id),
           paytr_oid: paytrOid,
           payment_method: c.metadata?.payment_method || "PayTR",
@@ -419,29 +423,48 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
         ? Number((activeCartsTotalAmount / activeCartsTotalCount).toFixed(2))
         : 0
 
-    // Build Abandoned Carts KPIs & List (Görsel 4: Terk Edilmiş Sepetler)
-    const abandonedListRaw = enrichedCarts.filter((c) => c.has_customer_info)
-    const abandonedSource = abandonedListRaw.length > 0 ? abandonedListRaw : enrichedCarts
-    const abandonedCarts = abandonedSource.map((c, idx) => {
-      const isRecent = idx === 0
-      const sentDate = c.created_at
+    // Build Abandoned Carts KPIs & List (Görsel 7 & 10: Terk Edilmiş Sepetler)
+    const oneHourAgoMs = Date.now() - 60 * 60 * 1000
+    const abandonedWithInfo = enrichedCarts.filter((c) => c.has_customer_info)
+    const abandonedOlderThan1h = abandonedWithInfo.filter(
+      (c) => new Date(c.updated_at_raw || c.created_at_raw).getTime() <= oneHourAgoMs
+    )
+    const abandonedSource =
+      abandonedOlderThan1h.length > 0 ? abandonedOlderThan1h : abandonedWithInfo
+
+    const abandonedCarts = abandonedSource.map((c) => {
+      const meta = c.metadata || {}
+      const emailSent = Boolean(meta.abandoned_email_sent || meta.abandoned_reminded)
+      const smsSent = Boolean(meta.abandoned_sms_sent)
+      const waSent = Boolean(meta.abandoned_whatsapp_sent)
+      const hasEmail = Boolean(c.email && c.email.includes("@"))
+      const hasPhone = Boolean(c.phone && c.phone.replace(/[^0-9]/g, "").length >= 10)
+
       return {
         id: c.id,
+        cart_id: c.id,
         cart_no: c.cart_no,
         customer_name: c.customer_name,
-        email: c.email || "Misafir (E-posta girilmedi)",
+        email: c.email || "E-posta girilmedi",
         phone: c.phone || "-",
-        email_status: isRecent ? "Bekliyor" : "Gönderildi",
-        email_date: sentDate,
-        sms_status: isRecent ? "Bekliyor" : "Gönderilmedi",
-        sms_reason: "SMS gönderimi kapalı",
-        sms_date: sentDate,
-        whatsapp_status: isRecent ? "Bekliyor" : "Gönderilmedi",
-        whatsapp_reason: "WhatsApp gönderimi kapalı",
-        whatsapp_date: sentDate,
-        mobile_status: isRecent ? "Bekliyor" : "Gönderilmedi",
-        mobile_reason: c.has_member_account ? "Bildirim izni kapalı" : "Üyelik hesabı yok",
-        mobile_date: sentDate,
+        ip_address: c.ip_address || "-",
+        email_status: emailSent ? "Gönderildi" : hasEmail ? "Bekliyor" : "Gönderilmedi",
+        email_date: meta.abandoned_email_sent_at
+          ? formatTrDateTime(meta.abandoned_email_sent_at)
+          : c.created_at,
+        sms_status: smsSent ? "Gönderildi" : hasPhone ? "Bekliyor" : "Gönderilmedi",
+        sms_reason: hasPhone ? "SMS gönderimi bekliyor" : "Telefon numarası yok",
+        sms_date: meta.abandoned_sms_sent_at
+          ? formatTrDateTime(meta.abandoned_sms_sent_at)
+          : c.created_at,
+        whatsapp_status: waSent ? "Gönderildi" : hasPhone ? "Bekliyor" : "Gönderilmedi",
+        whatsapp_reason: hasPhone ? "WhatsApp ile hatırlatılabilir" : "Telefon numarası yok",
+        whatsapp_date: meta.abandoned_whatsapp_sent_at
+          ? formatTrDateTime(meta.abandoned_whatsapp_sent_at)
+          : c.created_at,
+        mobile_status: c.has_member_account ? "Bekliyor" : "Gönderilmedi",
+        mobile_reason: c.has_member_account ? "Bildirim izni bekliyor" : "Üyelik hesabı yok",
+        mobile_date: c.created_at,
         amount: c.amount,
         item_count: c.item_count,
         quantity: c.quantity,
@@ -449,6 +472,30 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
         items: c.items,
       }
     })
+
+    // Query real recovered carts (completed within last 30 days after abandoned reminder)
+    let recoveredCount = opsState.convertedMissingIds.length
+    let recoveredTotal = 0
+    try {
+      const recRes = await pool.query(`
+        SELECT COUNT(o.id) as cnt, COALESCE(SUM(CAST(os.totals->>'current_order_total' AS numeric)), 0) as total
+        FROM "cart" c
+        JOIN "order_cart" oc ON oc.cart_id = c.id
+        JOIN "order" o ON o.id = oc.order_id AND o.deleted_at IS NULL AND o.status != 'canceled'
+        LEFT JOIN "order_summary" os ON os.order_id = o.id
+        WHERE c.completed_at IS NOT NULL
+          AND c.completed_at >= NOW() - INTERVAL '30 days'
+          AND (
+            c.metadata->>'abandoned_reminded' = 'true'
+            OR c.metadata->>'abandoned_whatsapp_sent' = 'true'
+            OR c.metadata->>'abandoned_email_sent' = 'true'
+          )
+      `)
+      if (recRes.rows?.[0]) {
+        recoveredCount += parseInt(recRes.rows[0].cnt || "0", 10)
+        recoveredTotal += parseFloat(recRes.rows[0].total || "0") / 100
+      }
+    } catch {}
 
     const abandonedTotalAmount = abandonedCarts.reduce((s, c) => s + c.amount, 0)
     const abandonedTotalItems = abandonedCarts.reduce((s, c) => s + c.quantity, 0)
@@ -481,8 +528,8 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
           abandonedCount: abandonedCarts.length,
           abandonedItemsCount: abandonedTotalItems,
           abandonedTotal: abandonedTotalAmount,
-          recoveredCount: opsState.convertedMissingIds.length,
-          recoveredTotal: 0,
+          recoveredCount,
+          recoveredTotal,
         },
         automationActive: opsState.automationActive,
         items: abandonedCarts,
@@ -503,6 +550,30 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     const body = (req.body || {}) as any
     const { action, id, cart_id, order_id } = body
     const opsState = readOpsState()
+
+    if (action === "mark_abandoned_reminded") {
+      const targetCartId = cart_id || id
+      const channel = String(body.channel || "whatsapp")
+      if (targetCartId) {
+        const keyMap: Record<string, { flag: string; at: string }> = {
+          email: { flag: "abandoned_email_sent", at: "abandoned_email_sent_at" },
+          sms: { flag: "abandoned_sms_sent", at: "abandoned_sms_sent_at" },
+          whatsapp: { flag: "abandoned_whatsapp_sent", at: "abandoned_whatsapp_sent_at" },
+        }
+        const keys = keyMap[channel] || keyMap.whatsapp
+        const patch = {
+          abandoned_reminded: true,
+          [keys.flag]: true,
+          [keys.at]: new Date().toISOString(),
+        }
+        await pool.query(
+          `UPDATE "cart" SET metadata = COALESCE(metadata, '{}'::jsonb) || $1::jsonb, updated_at = NOW() WHERE id = $2`,
+          [JSON.stringify(patch), targetCartId]
+        )
+        return res.json({ success: true, cart_id: targetCartId, channel })
+      }
+      return res.status(400).json({ success: false, error: "cart_id gerekli" })
+    }
 
     if (action === "create_order_from_missing") {
       const targetCartId = cart_id || id
